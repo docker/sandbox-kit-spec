@@ -118,6 +118,8 @@ func TestArityOf(t *testing.T) {
 		CapabilityAutoRestart:              AritySingleton,
 		CapabilityOpenURL:                  AritySingleton,
 		CapabilityGitIdentity:              AritySingleton,
+		CapabilityWorkloadIdentity:         AritySingleton,
+		CapabilityGitPush:                  AritySingleton,
 		CapabilityCredential:               ArityInstance,
 		CapabilitySSHAgent:                 ArityInstance,
 		CapabilityVolume:                   ArityInstance,
