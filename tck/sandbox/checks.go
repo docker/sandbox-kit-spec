@@ -84,6 +84,13 @@ func fuseProbe(argv ...string) func(context.Context, *Env) []report.Finding {
 // denyByDefault judges the connection-level allow list of whichever
 // policy version the fixture states: egress it does not name is refused.
 func denyByDefault(fixture string) func(context.Context, *Env) []report.Finding {
+	return egressRefused(fixture, "a host outside the allow list was reachable")
+}
+
+// egressRefused composes the fixture, confirms example.com is reachable,
+// and expects example.org to be refused by policy. Each fixture decides
+// why example.org must be refused; reachable says what it means if not.
+func egressRefused(fixture, reachable string) func(context.Context, *Env) []report.Finding {
 	return func(ctx context.Context, e *Env) []report.Finding {
 		id, cleanup, err := e.sandbox(ctx, []string{fixtureWorkload, fixture}, nil)
 		if err != nil {
@@ -104,7 +111,7 @@ func denyByDefault(fixture string) func(context.Context, *Env) []report.Finding 
 		}
 		switch denied.ExitCode {
 		case 0:
-			return []report.Finding{report.Failf("a host outside the allow list was reachable")}
+			return []report.Finding{report.Failf("%s", reachable)}
 		case 7:
 			return nil
 		default:
