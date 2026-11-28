@@ -1126,8 +1126,9 @@ create)
 	# Remember the full create shape (every mixin, identity snapshot, known
 	# hosts) so a later selection-policy that clears rejections can restore
 	# grants. filter_argv_for_rejects applies the active policy at create
-	# and again at recreate.
-	remembered_argv=(create --name "$id" --quiet --skills "$skills_mode" --pull missing "$(kit_reference "${kits[0]}")")
+	# and again at recreate. --no-progress replaced --quiet in sbx 0.48,
+	# which rejects the old flag before creating anything.
+	remembered_argv=(create --name "$id" --no-progress --skills "$skills_mode" --pull missing "$(kit_reference "${kits[0]}")")
 	for kit in "${kits[@]:1}"; do
 		remembered_argv+=(--kit "$(kit_reference "$kit")")
 	done

@@ -246,6 +246,18 @@ func selectionAdapter(t *testing.T, claims string) (*Adapter, string) {
 	return a, observed
 }
 
+// The stubs accept any flag, so nothing else here notices one sbx has
+// removed: 0.48 dropped create --quiet in favor of --no-progress.
+func TestSbxCreateSuppressesProgressWithCurrentFlag(t *testing.T) {
+	a, observed := selectionAdapter(t, "com.docker.sandbox/sbx@1")
+	id, err := a.Create(t.Context(), []string{"workload"}, CreateOptions{})
+	require.NoError(t, err)
+	argv := strings.Fields(string(mustRead(t, observed)))
+	require.Contains(t, argv, "--no-progress")
+	require.NotContains(t, argv, "--quiet")
+	require.NoError(t, a.Remove(t.Context(), id))
+}
+
 func TestSbxRejectCapabilitySkipsOrdinaryOptional(t *testing.T) {
 	a, observed := selectionAdapter(t, "com.docker.sandbox/lifecycle@1")
 	id, err := a.Create(t.Context(), []string{"workload", "ordinary-optional"}, CreateOptions{
