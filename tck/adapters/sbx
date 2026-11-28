@@ -135,11 +135,15 @@ com.docker.sandbox/git-identity@1"
 # request it understood and declined comes back 400, and one that broke
 # on the way comes back 500 — an unsupported required capability is the
 # former, a hook that could not write its file is the latter. The remaining patterns are the CLI's own refusals, which
-# never reach the daemon. All of them are narrow on purpose: a refusal
+# never reach the daemon. The CLI resolves Kits with this repository's
+# spec package, which words every required capability its selector
+# declines as a "required capability selection rejected", whatever the
+# selector's reason. All of them are narrow on purpose: a refusal
 # reported as an error fails a check loudly, while an error reported as a
 # refusal passes one quietly.
 refusal_pattern="${SBX_TCK_REFUSAL_PATTERN:-\
 request failed: 400|\
+required capability selection rejected|\
 does not support|\
 does not implement|\
 exceeds the number of available CPUs|\

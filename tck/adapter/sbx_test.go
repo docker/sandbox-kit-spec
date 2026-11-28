@@ -258,6 +258,29 @@ func TestSbxCreateSuppressesProgressWithCurrentFlag(t *testing.T) {
 	require.NoError(t, a.Remove(t.Context(), id))
 }
 
+// sbx resolves Kits with this module's spec package, so a required
+// capability its selector declines fails create with that package's
+// wording, whatever the selector's own reason.
+func TestSbxRequiredSelectionRejectionIsARefusal(t *testing.T) {
+	for _, reason := range []string{
+		"unsupported capability type invalid.example/nothing-implements-this@1",
+		"com.docker.sandbox/ssh-agent@1 is not available on this host",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			a, _ := selectionAdapter(t, "com.docker.sandbox/sbx@1")
+			stub := filepath.Join(t.TempDir(), "sbx")
+			detail := "error: resolve kits: unknown-required-capability:1:324: capabilities[0]: required capability selection rejected (item capabilities[0]); " + reason
+			script := strings.Replace(selectionStub, "  printf '%s\\n' \"$*\" >>\"$STUB_OBSERVED\"", "  printf '%s\\n' \"$*\" >>\"$STUB_OBSERVED\"\n  echo '"+detail+"' >&2\n  exit 1", 1)
+			require.NoError(t, os.WriteFile(stub, []byte(script), 0700))
+			a.Env = append(a.Env, "SBX="+stub)
+			_, err := a.Create(t.Context(), []string{"workload", "unknown-required-capability"}, CreateOptions{})
+			var refused *RefusedError
+			require.ErrorAs(t, err, &refused)
+			require.Contains(t, refused.Detail, reason)
+		})
+	}
+}
+
 func TestSbxRejectCapabilitySkipsOrdinaryOptional(t *testing.T) {
 	a, observed := selectionAdapter(t, "com.docker.sandbox/lifecycle@1")
 	id, err := a.Create(t.Context(), []string{"workload", "ordinary-optional"}, CreateOptions{
