@@ -1,0 +1,11 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Deny precedence egress
+description: Names one host on both runtime lists, so only deny precedence refuses it
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow: [example.com, example.org]
+        deny: [example.org]

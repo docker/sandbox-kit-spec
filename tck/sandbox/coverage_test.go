@@ -434,7 +434,6 @@ var waived = map[string]string{
 	"lifecycle@1/interactive-launch":      "the adapter contract has no TTY verb, deliberately",
 	"lifecycle@1/failing-hook-attributed": "SHOULD; error-message shape, not sandbox behavior",
 
-	"network-policy@1/deny-precedence":       "needs a fixture host on both lists; not exercised yet",
 	"network-policy@1/unbypassable-boundary": "non-observable from inside: a bypass is invisible to the sandbox that found it",
 	"network-policy@1/refusals-observable":   "SHOULD; log shape is host-side and unspecified",
 

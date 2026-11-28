@@ -44,6 +44,7 @@ const (
 	fixtureUnknownNeed              = "unknown-required-capability"
 	fixtureRestrictedEnv            = "restricted-env"
 	fixtureEgress                   = "egress"
+	fixtureDenyPrecedenceEgress     = "deny-precedence-egress"
 	fixtureHTTPEgress               = "http-egress"
 	fixtureCredential               = "credential"
 	fixturePort                     = "port"
@@ -532,6 +533,15 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 		requirement: "network-policy@2/deny-by-default",
 		capability:  capNetworkPolicyV2,
 		run:         denyByDefault(fixtureScopedEgressV2),
+	},
+	{
+		// The fixture allows example.org and denies it too, so only
+		// precedence refuses it: a runtime that consulted the allow list
+		// first would let it through.
+		requirement: "network-policy@1/deny-precedence",
+		capability:  capNetworkPolicy,
+		run: egressRefused(fixtureDenyPrecedenceEgress,
+			"a host on both the allow and the deny list was reachable"),
 	},
 	{
 		// Install-phase egress closes at the boundary: a domain opened for

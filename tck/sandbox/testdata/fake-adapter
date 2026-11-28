@@ -1098,6 +1098,11 @@ create)
   # closes afterwards.
   printf '%s' "reachable" >"$dir/install-egress"
   printf '%s' "closed" >"$dir/phase"
+  # Whether a composed Kit allows and denies the same host, which is what
+  # ignores-deny needs to know to let that host through.
+  for kit in "${kits[@]}"; do
+    if [ "${kit##*/}" = deny-precedence-egress ]; then : >"$dir/deny-precedence"; fi
+  done
   # Before the hook environment is written, because that is where the
   # composed identity is first observed.
   for kit in "${kits[@]}"; do
@@ -1654,6 +1659,9 @@ exec)
       ;;
     *)
       if [ "$broken" = "allows-everything" ]; then exit 0; fi
+      # Consulting the allow list first: example.org is refused only by
+      # the deny entry that names it, so this mode drops exactly that.
+      if [ "$broken" = "ignores-deny" ] && [ "$2" = https://example.org ] && [ -f "$dir/deny-precedence" ]; then exit 0; fi
       echo "refused by policy" >&2
       exit 7
       ;;
