@@ -16,7 +16,12 @@ import (
 type Input struct {
 	// Name identifies the kit in collision and validation errors —
 	// typically the reference it was consumed by.
-	Name     string
+	Name string
+	// Digest is the digest the kit image is pinned by (its manifest, or
+	// its index for a multi-platform kit). When set, the merged history
+	// names the kit's layers by it instead of Name, so the merged config
+	// does not depend on the registry the kit was consumed from.
+	Digest   godigest.Digest
 	Manifest ocispec.Manifest
 	Config   ocispec.Image
 }
@@ -56,13 +61,20 @@ func Merge(sandbox Input, mixins []Input) (*Image, error) {
 		}
 		layers = append(layers, m.Manifest.Layers...)
 		config.RootFS.DiffIDs = append(config.RootFS.DiffIDs, m.Config.RootFS.DiffIDs...)
+		// The digest, when known, keeps the registry a mixin was consumed
+		// from out of the config, so one image served by two registries
+		// composes into one image.
+		source := m.Name
+		if m.Digest != "" {
+			source = m.Digest.String()
+		}
 		for range m.Manifest.Layers {
 			// No timestamp: the merged config is addressed by the lock, and
 			// callers rely on one lock yielding one digest so sandboxes
 			// sharing a lock share an image record. A wall clock would give
 			// every assembly of the same set a different digest.
 			config.History = append(config.History, ocispec.History{
-				CreatedBy: "sandbox-kit assemble " + m.Name,
+				CreatedBy: "sandbox-kit assemble " + source,
 				Comment:   "kit overlay layer",
 			})
 		}
