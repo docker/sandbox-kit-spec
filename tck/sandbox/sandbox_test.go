@@ -735,6 +735,7 @@ var mutations = map[string][]string{
 	"writes-files-read-only":            {"lifecycle@1/files-written"},
 	"leaks-env":                         {"lifecycle@1/hook-env-restricted"},
 	"allows-everything":                 {"network-policy@1/deny-by-default", "network-policy@2/deny-by-default"},
+	"ignores-deny":                      {"network-policy@1/deny-precedence"},
 	"ignores-http-method":               {"network-policy@2/http-method-enforced"},
 	"ignores-http-path":                 {"network-policy@2/http-path-enforced"},
 	"ignores-http-deny":                 {"network-policy@2/http-deny-precedence"},
