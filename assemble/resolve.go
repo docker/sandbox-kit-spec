@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/containerd/platforms"
+	godigest "github.com/opencontainers/go-digest"
 
 	"github.com/docker/sandbox-kit-spec/v3/resolve"
 )
@@ -46,6 +47,7 @@ func Assemble(ctx context.Context, kits []*resolve.Unit, load ImageLoader) (*Ima
 			return nil, fmt.Errorf("assemble %s: %w", kit.Reference, err)
 		}
 		input.Name = kit.Reference
+		input.Digest = godigest.Digest(kit.Digest)
 		if len(inputs) > 0 && !platforms.OnlyStrict(inputs[0].Config.Platform).Match(input.Config.Platform) {
 			return nil, fmt.Errorf("assemble: %s is %s but workload %s is %s", kit.Reference,
 				platforms.Format(input.Config.Platform), inputs[0].Name, platforms.Format(inputs[0].Config.Platform))

@@ -66,7 +66,28 @@ func TestMerge(t *testing.T) {
 	require.Equal(t, int64(len(raw)), manifest.Config.Size)
 
 	require.Len(t, merged.Config.History, 3, "one synthesized history entry per mixin layer")
-	require.Contains(t, merged.Config.History[0].CreatedBy, "gh-kit")
+	require.Equal(t, "sandbox-kit assemble gh-kit", merged.Config.History[0].CreatedBy,
+		"without a digest the history names the kit")
+}
+
+// The same image served by two registries must compose into one image:
+// with a digest set, the reference a mixin was consumed by stays out of
+// the merged config.
+func TestMergeNamesMixinLayersByDigest(t *testing.T) {
+	sandbox := input("shell-kit", "rootfs")
+	digest := godigest.FromString("tool-manifest")
+	origin := input("registry.example/tool-kit", "tool-overlay")
+	origin.Digest = digest
+	mirror := origin
+	mirror.Name = "mirror.example/tool-kit"
+
+	fromOrigin, err := Merge(sandbox, []Input{origin})
+	require.NoError(t, err)
+	fromMirror, err := Merge(sandbox, []Input{mirror})
+	require.NoError(t, err)
+
+	require.Equal(t, fromOrigin.Config, fromMirror.Config)
+	require.Equal(t, "sandbox-kit assemble "+digest.String(), fromOrigin.Config.History[0].CreatedBy)
 }
 
 // Assembled images are addressed by their lock, and sandboxes sharing a
@@ -213,13 +234,16 @@ func TestMergeConfigPathOnSandboxWithoutPath(t *testing.T) {
 func TestMergeConfigEnvConflict(t *testing.T) {
 	sandbox := input("shell-kit", "rootfs")
 	sandbox.Config.Config.Env = []string{"EDITOR=vim"}
+	sandbox.Digest = godigest.FromString("shell-manifest")
 	mixin := input("tool-kit", "overlay")
 	mixin.Config.Config.Env = []string{"EDITOR=nano"}
+	mixin.Digest = godigest.FromString("tool-manifest")
 
 	_, err := Merge(sandbox, []Input{mixin})
 	require.ErrorContains(t, err, "env conflict on EDITOR")
 	require.ErrorContains(t, err, "shell-kit")
 	require.ErrorContains(t, err, "tool-kit")
+	require.NotContains(t, err.Error(), "sha256:", "refusals name kits as the caller consumed them")
 	require.NotContains(t, err.Error(), "vim")
 	require.NotContains(t, err.Error(), "nano")
 }
@@ -253,10 +277,12 @@ func TestMergeRejectsLayerDiffIDMismatch(t *testing.T) {
 	sandbox := input("claude-kit", "base")
 	broken := input("broken-kit", "layer")
 	broken.Config.RootFS.DiffIDs = nil
+	broken.Digest = godigest.FromString("broken-manifest")
 
 	_, err := Merge(sandbox, []Input{broken})
 	require.ErrorContains(t, err, "broken-kit")
 	require.ErrorContains(t, err, "diff_ids")
+	require.NotContains(t, err.Error(), "sha256:")
 }
 
 func TestTagIsDeterministic(t *testing.T) {

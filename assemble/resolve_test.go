@@ -3,6 +3,7 @@ package assemble
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -37,6 +38,29 @@ func TestAssembleLoadsWorkloadBeforeItsDependencies(t *testing.T) {
 	baseLayer, _ := layerDesc(workload.Image)
 	require.Equal(t, baseLayer, image.Layers[0])
 	require.Len(t, image.Layers, 2)
+}
+
+func TestAssembleNamesMixinLayersByDigest(t *testing.T) {
+	workload := resolvedUnit("workload", spec.KindWorkload)
+	workload.Descriptor.Requires = []string{"pinned", "unpinned"}
+	pinned := resolvedUnit("pinned", spec.KindMixin)
+	pinned.Digest = "sha256:" + strings.Repeat("a", 64)
+	unpinned := resolvedUnit("unpinned", spec.KindMixin)
+	load := func(_ context.Context, ref string) (Input, error) {
+		in := input(ref, ref)
+		in.Config.Platform = ocispec.Platform{OS: "linux", Architecture: "amd64"}
+		return in, nil
+	}
+	image, err := Assemble(t.Context(), []*resolve.Unit{workload, pinned, unpinned}, load)
+	require.NoError(t, err)
+	var createdBy []string
+	for _, h := range image.Config.History {
+		createdBy = append(createdBy, h.CreatedBy)
+	}
+	require.ElementsMatch(t, []string{
+		"sandbox-kit assemble " + pinned.Digest,
+		"sandbox-kit assemble unpinned",
+	}, createdBy, "a pinned kit is named by its digest, an unpinned one by its reference")
 }
 
 func TestAssembleSingleKit(t *testing.T) {
