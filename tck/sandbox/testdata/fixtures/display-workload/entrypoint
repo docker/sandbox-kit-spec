@@ -1,0 +1,5 @@
+#!/bin/sh
+capture=/var/tmp/kit-tck-display-at-launch
+printf '%s\n' "${XDG_SESSION_TYPE-}" >"$capture.tmp"
+mv "$capture.tmp" "$capture"
+exec sleep infinity
