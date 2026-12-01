@@ -381,6 +381,23 @@ func TestAnOverlayMustKeepTheHomeOwners(t *testing.T) {
 	require.Contains(t, details[1], "/home/agent owned by uid 0")
 }
 
+func TestADarwinOverlayMustKeepTheUsersOwners(t *testing.T) {
+	a := conforming(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	a.dirs = map[string]FileStat{
+		"/Users":       {Mode: 0o755},
+		"/Users/agent": {Mode: 0o755, Uid: 501, Gid: 20},
+		"/home/agent":  {Mode: 0o755},
+	}
+	require.Empty(t, findings(t, a), "darwin homes live under /Users; /home is not the agent's there")
+
+	a.dirs["/Users/agent"] = FileStat{Mode: 0o755}
+	got := findings(t, a)["overlay-home-ownership"]
+	require.Equal(t, report.Fail, got.Severity)
+	require.Contains(t, got.Detail, "/Users/agent owned by uid 0")
+	require.Contains(t, got.Detail, "the agent user (uid 501)")
+}
+
 func TestAnOverlayOwningTheHomeLevelsCorrectlyReportsNothing(t *testing.T) {
 	a := conforming(t)
 	a.dirs = map[string]FileStat{
@@ -1387,6 +1404,23 @@ func TestTheFloorNeedsBothShells(t *testing.T) {
 			require.Contains(t, got.Detail, shell)
 		})
 	}
+}
+
+// A darwin workload's shells and accounts come with the runtime's base,
+// so an artifact shipping none of them meets the floor; the user it
+// declares is still its own to state.
+func TestADarwinWorkloadTakesTheFloorFromTheBase(t *testing.T) {
+	a := sbxWorkload(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	for _, file := range []string{"/bin/sh", "/bin/bash", "/etc/passwd"} {
+		delete(a.files, file)
+	}
+	require.Empty(t, findings(t, a))
+
+	a.config.Config.User = ""
+	got := findings(t, a)["sbx-platform-floor"]
+	require.Equal(t, report.Fail, got.Severity)
+	require.Contains(t, got.Detail, "declares no user")
 }
 
 // An image that names no user leaves the host nothing to honor, which is

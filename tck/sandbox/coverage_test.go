@@ -272,6 +272,7 @@ var waived = map[string]string{
 
 	"sbx@1/identity-rename":                 "the adapter has no rename operation; current-name propagation and ID stability through rename cannot be arranged",
 	"sbx@1/identity-opaque":                 "Kit author duty; the runtime suite cannot observe whether arbitrary Kit code parses the ID",
+	"sbx@1/darwin-base-floor":               "the adapter protocol has no guest platform, and every fixture is a Linux image, so no darwin guest can be created to observe",
 	"docker-auth@1/source-private":          "the adapter supplies synthetic bindings but exposes no inventory of runtime credential sources, helper installations or interception keys, nor their mapping into guest paths; client and network observations cannot prove absence of copies at arbitrary paths",
 	"host-port@1/no-egress-widening":        "selection checks the declared surface, but the adapter has no host interface inventory or controlled external destination to prove no incidental network access",
 	"host-port@1/runtime-listener-conflict": "the adapter does not expose runtime-owned listener addresses; a portable fixture cannot arrange a collision",

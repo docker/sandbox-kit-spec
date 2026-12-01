@@ -1717,6 +1717,15 @@ A builder cannot execute a darwin binary, so a darwin Kit's final stage
 is `FROM scratch` with `COPY` steps; content that needs preparing is
 prepared in a stage on the builder's own platform and copied in.
 
+Where this document or a capability page names a Linux identity, tool,
+or package database, a darwin guest reads it as follows:
+
+| Linux statement | darwin guest |
+|---|---|
+| The agent user is uid `1000` with home `/home/agent` under a root-owned `/home` ([§10](#10-the-oci-layout), [§12](#12-runtime-environment), and the capability pages) | The agent user is uid `501` with home `/Users/agent` under a root-owned `/Users` |
+| The platform floor — `bash`, `sh`, `curl`, `git`, a CA store — comes with the workload's base ([§3.5](#35-content-rules-by-kind), [§12](#12-runtime-environment)) | The runtime's base carries the floor, not a Kit's layers |
+| Installed packages are read from the dpkg and apk databases ([§9.6](#96-derived-provides), [§9.7](#97-provides-stated-from-a-path)) | A darwin workload carries neither, so it derives no entries, and `providesFrom` fails as §9.7 says for a path no package lists |
+
 A runtime claims capability types per guest platform. A runtime <!-- tck: SPEC-v3 §10.1/claims-per-platform -->
 **MUST** treat a type whose duties it cannot meet on the guest it is
 creating as unprovidable there, so a required entry fails resolution
@@ -1803,6 +1812,8 @@ Kit content (recipes, lifecycle hooks, staged files) MAY assume the
 platform floor of a conforming runtime: `bash` and `sh`, `curl`, `git`, a
 populated CA store, and a non-root default user named `agent`, uid `1000`,
 home `/home/agent`. Everything else a Kit needs, it installs or ships.
+On a darwin guest the runtime's base carries that floor, and the agent
+user is uid `501` with home `/Users/agent` ([§10.1](#101-platforms)).
 
 Phase-scoped enforcement is the load-bearing runtime behavior: the
 **install phase** (once, at sandbox create, while

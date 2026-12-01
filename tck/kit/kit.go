@@ -601,7 +601,11 @@ var checks = []check{
 			if w == nil {
 				return findings
 			}
-			for _, level := range homeLevels {
+			cfg, err := s.artifact.Config(ctx)
+			if err != nil {
+				return fail("read image config: %v", err)
+			}
+			for _, level := range homeLevels[cfg.OS] {
 				st, present, err := w.DirStat(ctx, level.path)
 				if err != nil {
 					return append(findings, fail("read %s: %v", level.path, err)...)
@@ -674,11 +678,16 @@ var checks = []check{
 				// as having one thing wrong, and hand back the rest a
 				// rebuild at a time.
 				findings = fail("image config declares no user; declaring sbx@1 asks the host to honor an identity the image does not state")
-			} else {
+			} else if cfg.OS != "darwin" {
 				who, resolved, findings, err = resolveImageUser(ctx, s.artifact, user)
 				if err != nil {
 					return fail("%v", err)
 				}
+			}
+			// A darwin workload lands on the runtime's base, which carries
+			// the shells and the accounts the rest of this check reads.
+			if cfg.OS == "darwin" {
+				return findings
 			}
 
 			for _, shell := range []string{"/bin/sh", "/bin/bash"} {
@@ -1394,15 +1403,18 @@ type overlayWalker interface {
 	DanglingSymlinks(ctx context.Context) ([]Symlink, error)
 }
 
-// homeLevels are the directories §12 lays out, with the owner each must
-// keep when an overlay ships an entry for it.
-var homeLevels = []struct {
+type homeLevel struct {
 	path  string
 	uid   int
 	owner string
-}{
-	{"/home", 0, "root"},
-	{"/home/agent", 1000, "the agent user (uid 1000)"},
+}
+
+// homeLevels are the directories §12 lays out for each Kit platform's OS
+// (§10.1), with the owner each must keep when an overlay ships an entry
+// for it.
+var homeLevels = map[string][]homeLevel{
+	"linux":  {{"/home", 0, "root"}, {"/home/agent", 1000, "the agent user (uid 1000)"}},
+	"darwin": {{"/Users", 0, "root"}, {"/Users/agent", 501, "the agent user (uid 501)"}},
 }
 
 // overlayWalkerFor is the source's overlayWalker when the check applies:
