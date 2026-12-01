@@ -35,7 +35,7 @@ There are exactly two kinds of Kit, distinguished by the `kind:` field:
 
 | Kind | Layers are | Count per composition |
 |---|---|---|
-| **`workload`** | A root filesystem; the image config carries entrypoint, cmd, env, user, workdir. | Exactly one |
+| **`workload`** | A root filesystem (on a darwin guest, files placed onto the runtime's base; see [§10.1](#101-platforms)); the image config carries entrypoint, cmd, env, user, workdir. | Exactly one |
 | **`mixin`** | An overlay that lands on a workload's filesystem. May be declaration-only (a single descriptor-file layer). | Zero or more |
 
 A descriptor deliberately carries **no top-level identity name, image
@@ -1678,6 +1678,55 @@ or a documented, visible retention-policy removal ends that lifetime.
 Kit or lock changes do not change storage identity. Unlike private
 `volume@1` storage, `host-mount@1` directories are keyed on Kit identity
 and shared across sandboxes composing that Kit.
+
+### 10.1 Platforms
+
+A Kit's image config states the platform it was built for in `os` and
+`architecture`, as every OCI image config does. Two operating systems
+are Kit platforms:
+
+| `os` | `architecture` | What a Kit's layers land on |
+|---|---|---|
+| `linux` | any | Nothing: a workload's layers are the root filesystem, and mixins overlay it. |
+| `darwin` | `arm64` | A macOS virtual machine image the runtime supplies. |
+
+- A Kit's image config **MUST** declare `linux` with a nonempty <!-- tck: SPEC-v3 §10.1/declared-platform -->
+  architecture, or `darwin` with `arm64`. macOS is virtualized only on
+  Apple silicon, so `darwin` on another architecture names a guest no
+  runtime can create.
+- A consumer **MUST** refuse a Kit whose image declares any other <!-- tck: SPEC-v3 §10.1/unsupported-refused -->
+  platform, naming the platform it found, rather than compose files no
+  guest it creates can run.
+- Every Kit in one composition **MUST** resolve to one platform. A <!-- tck: SPEC-v3 §10.1/one-platform -->
+  consumer refuses a composition that mixes them, naming the Kit and
+  both platforms: a darwin tool on a Linux workload is not a degraded
+  tool but a binary that cannot execute.
+
+One index can carry both. A multi-platform Kit lists `linux` and
+`darwin` manifests side by side under the one descriptor
+[§9.5](#95-merging-a-set) holds identical across them, and a consumer
+reads the manifest for the guest it is creating.
+
+**darwin guests.** The runtime supplies the base: a macOS virtual
+machine image whose system volume is sealed and read-only. No Kit's
+layers are a root filesystem there. A darwin workload's layers, like a
+mixin's, are files the runtime places onto that base in composition
+order, and its image config still carries the launch contract —
+entrypoint, cmd, env, user, workdir — that §10 assigns to a workload.
+A builder cannot execute a darwin binary, so a darwin Kit's final stage
+is `FROM scratch` with `COPY` steps; content that needs preparing is
+prepared in a stage on the builder's own platform and copied in.
+
+A runtime claims capability types per guest platform. A runtime <!-- tck: SPEC-v3 §10.1/claims-per-platform -->
+**MUST** treat a type whose duties it cannot meet on the guest it is
+creating as unprovidable there, so a required entry fails resolution
+and an optional one is skipped and recorded ([§7](#7-capabilities)),
+whatever the same runtime claims for its other guests. As written,
+[dockerd@1](capabilities/com.docker.sandbox/dockerd@1.md),
+[fuse@1](capabilities/com.docker.sandbox/fuse@1.md),
+[gpu@1](capabilities/com.docker.sandbox/gpu@1.md), and
+[kvm@1](capabilities/com.docker.sandbox/kvm@1.md) name Linux devices,
+kernel interfaces, or an engine that a macOS guest does not have.
 
 ---
 

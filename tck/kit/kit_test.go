@@ -43,6 +43,8 @@ type fake struct {
 	dangling []Symlink
 }
 
+var linuxAMD64 = ocispec.Platform{OS: "linux", Architecture: "amd64"}
+
 func (f *fake) DirStat(_ context.Context, name string) (FileStat, bool, error) {
 	st, ok := f.dirs[name]
 	return st, ok, nil
@@ -116,6 +118,7 @@ func conforming(t *testing.T) *fake {
 	}
 	return &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -141,6 +144,20 @@ func TestConformingKitHasNoFindings(t *testing.T) {
 	require.Empty(t, rep.Findings, "a conforming kit must produce nothing to report")
 	require.False(t, rep.Failed())
 	require.NoError(t, rep.Err())
+}
+
+func TestAKitIsLinuxOrDarwinOnArm64(t *testing.T) {
+	a := conforming(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	require.Empty(t, findings(t, a))
+
+	for _, p := range []ocispec.Platform{{OS: "darwin", Architecture: "amd64"}, {OS: "windows", Architecture: "amd64"}, {OS: "linux"}} {
+		a.config.Platform = p
+		got := findings(t, a)
+		require.Len(t, got, 1, "%s/%s", p.OS, p.Architecture)
+		require.Equal(t, report.Fail, got["kit-platform"].Severity)
+		require.Contains(t, got["kit-platform"].Detail, `kit image declares platform "`+p.OS+"/"+p.Architecture+`"`)
+	}
 }
 
 func TestAnArtifactWithoutTheDescriptorAnnotationIsNotAKit(t *testing.T) {
@@ -614,7 +631,7 @@ func mergedSet(t *testing.T, kits ...string) *fake {
 	}
 	f := &fake{
 		annotations: ann,
-		config:      ocispec.Image{Config: ocispec.ImageConfig{Entrypoint: []string{"/bin/sh"}}},
+		config:      ocispec.Image{Platform: linuxAMD64, Config: ocispec.ImageConfig{Entrypoint: []string{"/bin/sh"}}},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -962,6 +979,7 @@ func sbxWorkload(t *testing.T) *fake {
 	ann[spec.AnnotationCapabilities] = spec.CapabilityTypes(d.Capabilities)
 	a := &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -1018,6 +1036,7 @@ func derivedWorkload(t *testing.T, provides []string, installed map[string]strin
 	}
 	a := &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{

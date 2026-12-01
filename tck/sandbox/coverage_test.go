@@ -179,6 +179,8 @@ var kitCovers = map[string][]string{
 	"overlay-home-ownership": {"SPEC-v3 §10/overlay-home-ownership"},
 	"overlay-links-resolve":  {"SPEC-v3 §10/overlay-links-resolve"},
 
+	"kit-platform": {"SPEC-v3 §10.1/declared-platform"},
+
 	// The floor a workload promises by declaring sbx@1 is a property of
 	// the artifact, so the kit suite is where it is judged: the shells
 	// the host runs things through, and an identity it can resolve out
@@ -301,6 +303,9 @@ var waived = map[string]string{
 	"SPEC-v3 §5.3/dependency-order":                   "resolver contract, judged by the resolve package's tests",
 	"SPEC-v3 §5.3/one-workload":                       "resolver contract, judged by the resolve package's tests",
 	"SPEC-v3 §5.3/one-provider-per-name":              "resolver contract, judged by the resolve package's tests",
+	"SPEC-v3 §10.1/unsupported-refused":               "consumer contract, judged by the fetch package's assembly tests; the adapter hands the runtime fixtures this suite built, never an artifact for another platform",
+	"SPEC-v3 §10.1/one-platform":                      "consumer contract, judged by the assemble and fetch packages' tests; every fixture this suite builds targets one platform",
+	"SPEC-v3 §10.1/claims-per-platform":               "the adapter protocol advertises one claim set and has no guest-platform dimension to create a sandbox under",
 	"SPEC-v3 §7.4/widenings-gate":                     "gate semantics are surface diffs, judged by the spec package's tests",
 	"SPEC-v3 §7/name-display-only":                    "identity, arity, surface, and merge behavior are judged by spec TestCapabilityNameDoesNotChangeIdentityOrSurface, TestMergeCapabilityNames, and TestCapabilityNamesDoNotHideMergeConflicts; no runtime probe observes whether a label changes execution",
 	"SPEC-v3 §7/name-not-identity":                    "the adapter exposes no selection-record identity or structured diagnostic identity to distinguish same-named entries",

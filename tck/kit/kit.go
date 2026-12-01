@@ -577,6 +577,20 @@ var checks = []check{
 		},
 	},
 	{
+		name:        "kit-platform",
+		requirement: "SPEC-v3 §10.1",
+		run: func(ctx context.Context, s *state) []report.Finding {
+			cfg, err := s.artifact.Config(ctx)
+			if err != nil {
+				return fail("read image config: %v", err)
+			}
+			if err := spec.CheckKitPlatform(cfg.OS, cfg.Architecture); err != nil {
+				return fail("%v", err)
+			}
+			return nil
+		},
+	},
+	{
 		// Judged on the entries alone, because that is what replaces the
 		// base's: an overlay staying out of the home ships neither and
 		// has nothing to answer for.
