@@ -245,8 +245,8 @@ func validateLoadedKit(ref string, input *LoadedKit) (*Kit, error) {
 	if input.Config.RootFS.Type != "layers" || len(input.Config.RootFS.DiffIDs) != len(input.Manifest.Layers) {
 		return nil, fmt.Errorf("image config rootfs does not match manifest layers")
 	}
-	if input.Config.OS != "linux" || input.Config.Architecture == "" {
-		return nil, fmt.Errorf("kit image must declare a Linux platform")
+	if err := spec.CheckKitPlatform(input.Config.OS, input.Config.Architecture); err != nil {
+		return nil, err
 	}
 	for _, layer := range input.Manifest.Layers {
 		if err := layer.Digest.Validate(); err != nil {

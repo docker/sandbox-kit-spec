@@ -66,6 +66,86 @@ func TestAssembleLinuxSetOutputIsPinned(t *testing.T) {
 		layerJSON(t, base.Manifest.Layers[0])+`,`+layerJSON(t, tool.Manifest.Layers[0])+`]}`, string(manifestRaw))
 }
 
+var darwinARM64 = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+
+// publishKit tags repo:1.0.0 as an index holding one manifest per
+// platform, each with its own layer, and returns the layers by platform.
+func publishKit(t *testing.T, reg *registry, repo, kind string, descriptor *spec.Descriptor, platforms ...ocispec.Platform) map[string]ocispec.Descriptor {
+	t.Helper()
+	layers := map[string]ocispec.Descriptor{}
+	var children []ocispec.Descriptor
+	for _, p := range platforms {
+		kit, blob := assemblyFixture(t, kind, repo, "usr/local/bin/"+repo+"-"+p.OS)
+		kit.Config.Platform = p
+		if descriptor != nil {
+			kit.Manifest.Annotations[spec.AnnotationDescriptor] = string(kitJSON(t, descriptor))
+		}
+		configRaw, err := json.Marshal(kit.Config)
+		require.NoError(t, err)
+		kit.Manifest.Config.Digest, kit.Manifest.Config.Size = digest.FromBytes(configRaw), int64(len(configRaw))
+		reg.mu.Lock()
+		reg.blobs[repo+"/blobs/"+kit.Manifest.Config.Digest.String()] = configRaw
+		reg.blobs[repo+"/blobs/"+kit.Manifest.Layers[0].Digest.String()] = blob
+		reg.mu.Unlock()
+		manifestRaw, err := json.Marshal(kit.Manifest)
+		require.NoError(t, err)
+		child := reg.descriptor(repo, manifestRaw, ocispec.MediaTypeImageManifest)
+		child.Platform = &p
+		children = append(children, child)
+		layers[p.OS+"/"+p.Architecture] = kit.Manifest.Layers[0]
+	}
+	reg.tag(repo, "1.0.0", reg.index(t, children, nil))
+	return layers
+}
+
+func TestAssembleDarwinSetFromMultiPlatformKits(t *testing.T) {
+	reg := newRegistry(t)
+	linux := ocispec.Platform{OS: "linux", Architecture: "arm64"}
+	agent := publishKit(t, reg, "agent", spec.KindWorkload,
+		&spec.Descriptor{SchemaVersion: spec.SchemaVersion, Kind: spec.KindWorkload, Provides: []string{"agent@1.0.0"}, Requires: []string{"tool"}},
+		linux, darwinARM64)
+	tool := publishKit(t, reg, "tool", spec.KindMixin, nil, linux, darwinARM64)
+	client, err := New(WithPlatform(darwinARM64))
+	require.NoError(t, err)
+
+	result, err := Assemble(t.Context(), reqs(reg.ref("agent", "1.0.0"), reg.ref("tool", "1.0.0")),
+		Options{Loader: client.LoadKit, LayerValidator: DefaultLayerValidator})
+	require.NoError(t, err)
+	require.Equal(t, darwinARM64, result.Image.Config.Platform)
+	require.Equal(t, []ocispec.Descriptor{agent["darwin/arm64"], tool["darwin/arm64"]}, result.Image.Layers)
+
+	resolution, err := resolve.Resolve(result.Resolved.Kits)
+	require.NoError(t, err)
+	lock := resolve.LockFrom(resolution)
+	require.NoError(t, lock.VerifyRecreate(resolution))
+	require.Equal(t, []string{spec.KindWorkload, spec.KindMixin}, []string{lock.Kits[0].Kind, lock.Kits[1].Kind})
+}
+
+func TestAssembleRefusesUnsupportedPlatforms(t *testing.T) {
+	for _, p := range []ocispec.Platform{
+		{OS: "darwin", Architecture: "amd64"},
+		{OS: "windows", Architecture: "amd64"},
+		{OS: "linux"},
+		{},
+	} {
+		t.Run(p.OS+"/"+p.Architecture, func(t *testing.T) {
+			kit, _ := assemblyFixture(t, spec.KindWorkload, "base", "usr/local/bin/base")
+			kit.Config.Platform = p
+			_, err := Assemble(t.Context(), fixtureRequests(1), Options{Loader: fixtureLoader(kit)})
+			require.EqualError(t, err, `load kit example.com/kit0:1.0.0: kit image declares platform "`+p.OS+"/"+p.Architecture+`"; a kit is linux/<arch> or darwin/arm64`)
+		})
+	}
+}
+
+func TestAssembleRefusesMixedPlatforms(t *testing.T) {
+	base, _ := assemblyFixture(t, spec.KindWorkload, "base", "usr/local/bin/base")
+	tool, _ := assemblyFixture(t, spec.KindMixin, "tool", "usr/local/bin/tool")
+	base.Config.Platform = ocispec.Platform{OS: "linux", Architecture: "arm64"}
+	tool.Config.Platform = darwinARM64
+	_, err := Assemble(t.Context(), fixtureRequests(2), Options{Loader: fixtureLoader(base, tool)})
+	require.ErrorContains(t, err, "assemble: example.com/kit1:1.0.0 is darwin/arm64 but workload example.com/kit0:1.0.0 is linux/arm64")
+}
+
 func layerJSON(t *testing.T, layer ocispec.Descriptor) string {
 	t.Helper()
 	raw, err := json.Marshal(layer)
