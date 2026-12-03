@@ -162,6 +162,23 @@ reader of authored descriptors built before the field refuses a
 descriptor that uses it. `schemaVersion` and every capability version
 are unchanged.
 
+The authored-only `providesCommands` field
+([SPEC-v3 §9.8](docs/spec/SPEC-v3.md#98-provides-discovered-from-commands))
+uses the same draft-stage exception, approved by maintainer @cdupuis's
+instruction to implement automatic command discovery. Workloads opt in
+to package-backed `cmd/<basename>` entries from the final image. The
+`cmd/` namespace is added under the same exception, approved by the
+maintainer's instruction to implement it. Authors can also use it in
+`provides` and `providesFrom`. Publishing drops the field and emits
+ordinary `provides`, preserving the published shape. Older frontends
+reject authored descriptors using the field. Older readers of authored
+or published descriptors, runtimes included, reject the new single-label
+`cmd/` namespace and require an update. Bare names retain their meaning
+and do not match `cmd/` names. Publish command providers before migrating
+consumers; package inventory and explicit library contracts retain their
+existing names.
+`schemaVersion` and every capability version are unchanged.
+
 The in-place `agent-skills@1` addition of `mode: off` and its new default
 uses this exception, approved by maintainer @cdupuis's instruction to add
 the mode at `@1`. Omitted modes previously requested `readonly`; they now

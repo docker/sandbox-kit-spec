@@ -179,6 +179,14 @@ type Descriptor struct {
 	// nothing left to tell it.
 	ProvidesFrom map[string]string `json:"providesFrom,omitempty" yaml:"providesFrom,omitempty"`
 
+	// ProvidesCommands opts a workload into package-backed discovery of
+	// cmd/<basename> entries from its final image PATH (§9.8). A pointer
+	// keeps an explicitly false instruction distinct from an absent field
+	// for kind and publication validation. Publishing removes this instruction
+	// and emits ordinary Provides. Readers need cmd/ namespace support;
+	// discovery adds no resolver behavior.
+	ProvidesCommands *bool `json:"providesCommands,omitempty" yaml:"providesCommands,omitempty"`
+
 	// Requires lists capabilities that must be satisfied by the resolved
 	// set, as "name" or "name <op> version" (comma-AND'd constraints;
 	// ops: >=, >, <=, <, =). Capability names resolve to nothing and

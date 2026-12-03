@@ -113,6 +113,13 @@ func Build(ctx context.Context, c gwclient.Client) (*gwclient.Result, error) {
 	if err != nil {
 		return nil, withYAMLSource(err, filename, src.descriptor)
 	}
+	// Command discovery is another authored build instruction. Removing it
+	// here keeps both the annotation and staged source readable by runtimes
+	// that only understand the ordinary provides entries it will produce.
+	published, err = spec.WithoutProvidesCommands(published)
+	if err != nil {
+		return nil, withYAMLSource(err, filename, src.descriptor)
+	}
 
 	content := commentContent
 	switch {
@@ -301,6 +308,7 @@ func Build(ctx context.Context, c gwclient.Client) (*gwclient.Result, error) {
 		}
 		builds = append(builds, b)
 	}
+	var commandWarnings []string
 
 	// Only a workload's filesystem is a root filesystem. A mixin's is a
 	// delta, where a package database is whatever its recipe happened to
@@ -328,6 +336,12 @@ func Build(ctx context.Context, c gwclient.Client) (*gwclient.Result, error) {
 			return nil, withYAMLSource(err, filename, src.descriptor)
 		}
 		derived = append(stated, derived...)
+		commands, err := commandProvides(ctx, d.ProvidesCommands != nil && *d.ProvidesCommands, pd.Provides, d.ProvidesFrom, builds)
+		if err != nil {
+			return nil, withYAMLSource(err, filename, src.descriptor)
+		}
+		derived = append(derived, commands.Provides...)
+		commandWarnings = commands.Warnings
 		if len(derived) > 0 {
 			published, pd, err = withDerivedProvides(published, derived)
 			if err != nil {
@@ -354,7 +368,7 @@ func Build(ctx context.Context, c gwclient.Client) (*gwclient.Result, error) {
 	if err != nil {
 		return nil, withYAMLSource(err, filename, src.descriptor)
 	}
-	for _, warning := range warnings {
+	for _, warning := range append(commandWarnings, warnings...) {
 		if err := c.Warn(ctx, "", warning, gwclient.WarnOpts{}); err != nil {
 			return nil, err
 		}

@@ -12,15 +12,17 @@ sourceUrl: https://github.com/docker/sandbox-kit-spec
 kind: workload
 version: "1.0.0"
 
-# No provides. This kit installs nothing of its own — its content is the
-# template image — so everything it carries is read out of that image at
-# publish and stated as deb/<package>@<version> (§9.6).
+# No authored provides. This kit installs nothing of its own. Its content
+# is the template image, so publishing reads installed deb/<package>
+# versions (§9.6) and cmd/<basename> commands from the final PATH (§9.8).
 #
 # Thirteen tool names used to be listed here, and none of them had a
 # version to give. An unversioned provide takes the descriptor's own
 # version: as its fallback, so this kit published bash@1.0.0 and
 # node@1.0.0 — its release number wearing their names. dpkg knows what
-# they are actually at.
+# they are actually at. Command discovery uses those package versions
+# without making this kit release stand in for every tool it carries.
+providesCommands: true
 
 capabilities:
   # This workload is an agent sandbox: the host launches the agent rather

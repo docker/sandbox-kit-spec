@@ -166,6 +166,7 @@ var kitCovers = map[string][]string{
 		// ValidatePublished refuses the field, so an artifact that
 		// still carries it fails the same check.
 		"SPEC-v3 §9.7/not-published",
+		"SPEC-v3 §9.8/not-published",
 	},
 
 	// A merged kit's staged roots are counted against the kits its
@@ -336,6 +337,16 @@ var waived = map[string]string{
 	"SPEC-v3 §9.7/links-followed-when-unowned": "build-time resolution, judged by spec/provides_from_test.go; the published descriptor does not record the path an entry was stated from",
 	"SPEC-v3 §9.7/version-is-the-owners":       "build-time resolution, judged by spec/provides_from_test.go; the published descriptor does not record the path an entry was stated from",
 	"SPEC-v3 §9.7/agreed-across-platforms":     "the frontend resolves every path on every target platform; one published manifest cannot show what another platform recorded",
+
+	// Command discovery leaves ordinary provides, so published artifacts
+	// cannot identify a command's source path or reconstruct build-time
+	// PATH order and permissions on every target platform.
+	"SPEC-v3 §9.8/workload-only":           "grammar rule, judged by the spec package's validators and schema tests",
+	"SPEC-v3 §9.8/path-and-identity":       "build-time discovery, judged by spec/commands_test.go and cmd/frontend tests; the published descriptor does not record discovery inputs",
+	"SPEC-v3 §9.8/selected-executable":     "build-time discovery, judged by spec/commands_test.go; a published ordinary provide does not record the selected path or shadowed candidates",
+	"SPEC-v3 §9.8/package-version":         "build-time discovery, judged by spec/commands_test.go; a published ordinary provide does not record which command supplied it",
+	"SPEC-v3 §9.8/explicit-precedence":     "build-time discovery, judged by spec/commands_test.go and cmd/frontend tests; the published descriptor does not distinguish authored and discovered entries",
+	"SPEC-v3 §9.8/agreed-across-platforms": "the frontend intersects discovered commands across target platforms; one published manifest cannot show what another platform recorded",
 
 	// Grammar rules: the spec package's validators and schema tests are
 	// where these are judged, statement by statement.

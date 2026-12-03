@@ -101,6 +101,7 @@ func one(f ImageFiles) []PlatformFiles {
 func TestProvidesFromPaths(t *testing.T) {
 	got, err := ProvidesFromPaths(context.Background(), map[string]string{
 		"python":            "/usr/bin/python3",
+		"cmd/python3":       "/usr/bin/python3",
 		"ssh":               "/usr/bin/ssh",
 		"awk":               "/usr/bin/awk",
 		"bash":              "/usr/bin/bash",
@@ -110,10 +111,72 @@ func TestProvidesFromPaths(t *testing.T) {
 	require.Equal(t, []string{
 		"awk@1.3.4",
 		"bash@5.2.37",
+		"cmd/python3@3.14.10",
 		"com.example/shell@5.2.37",
 		"python@3.14.10",
 		"ssh@10.0",
 	}, got)
+}
+
+func TestProvidesFromPathsSymlinkLookupLimit(t *testing.T) {
+	for _, links := range []int{17, 40, 41} {
+		t.Run(strconv.Itoa(links), func(t *testing.T) {
+			image := debianImage()
+			addCommandLinkChain(image, "/usr/local/bin/tool", "/usr/bin/bash", links)
+			got, err := ProvidesFromPaths(t.Context(), map[string]string{"tool": "/usr/local/bin/tool"}, one(image))
+			if links > 40 {
+				require.ErrorContains(t, err, "more than 40 symbolic links")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"tool@5.2.37"}, got)
+		})
+	}
+}
+
+func TestProvidesFromPathsDirectorySymlinkLookupLimit(t *testing.T) {
+	for _, links := range []int{17, 40, 41} {
+		t.Run(strconv.Itoa(links), func(t *testing.T) {
+			image := debianImage()
+			addCommandLinkChain(image, "/opt/command-directory", "/usr/bin", links)
+			got, err := ProvidesFromPaths(t.Context(), map[string]string{"tool": "/opt/command-directory/bash"}, one(image))
+			if links > 40 {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"tool@5.2.37"}, got)
+		})
+	}
+}
+
+func TestProvidesFromPathsSharesDirectoryAndFileSymlinkLimit(t *testing.T) {
+	for _, tc := range []struct{ directories, files int }{
+		{1, 39}, {1, 40}, {20, 20}, {20, 21}, {39, 1}, {40, 1},
+	} {
+		t.Run(strconv.Itoa(tc.directories)+"-directory-"+strconv.Itoa(tc.files)+"-file", func(t *testing.T) {
+			image := debianImage()
+			addCommandLinkChain(image, "/usr/bin/entry", "/usr/bin/bash", tc.files)
+			directory := "/usr/bin"
+			for i := tc.directories; i > 0; i-- {
+				link := "/opt/directory-links/" + strconv.Itoa(i)
+				image[link] = "-> " + directory
+				directory = link
+			}
+			// Each capability gets its own lookup budget, even when both
+			// name a path that consumes all forty permitted links.
+			got, err := ProvidesFromPaths(t.Context(), map[string]string{
+				"shell": directory + "/entry",
+				"tool":  directory + "/entry",
+			}, one(image))
+			if tc.directories+tc.files > 40 {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"shell@5.2.37", "tool@5.2.37"}, got)
+		})
+	}
 }
 
 func TestProvidesFromPathsRefusals(t *testing.T) {
@@ -125,7 +188,7 @@ func TestProvidesFromPathsRefusals(t *testing.T) {
 		"directory":         {"/usr/bin", "is a directory"},
 		"unowned":           {"/usr/local/bin/claude", "belongs to no installed package"},
 		"dangling link":     {"/usr/local/bin/dangling", "leads to /nowhere, which does not exist"},
-		"link cycle":        {"/usr/local/bin/loop", "more than 16 symbolic links"},
+		"link cycle":        {"/usr/local/bin/loop", "more than 40 symbolic links"},
 		"removed package":   {"/etc/gone.conf", "belongs to no installed package"},
 		"prerelease":        {"/usr/bin/pre", "cannot name"},
 		"two packages":      {"/usr/lib/shared.so", "deb/libbar and deb/libfoo"},
@@ -207,8 +270,8 @@ func TestValidateProvidesFrom(t *testing.T) {
 		return &Descriptor{SchemaVersion: "3", Kind: KindWorkload, Build: "FROM scratch\n"}
 	}
 	ok := base()
-	ok.Provides = []string{"claude@1.0.0"}
-	ok.ProvidesFrom = map[string]string{"python": "/usr/bin/python3", "com.example/tool": "/opt/tool/bin/tool"}
+	ok.Provides = []string{"claude@1.0.0", "cmd/claude@1.0.0"}
+	ok.ProvidesFrom = map[string]string{"python": "/usr/bin/python3", "cmd/python3": "/usr/bin/python3", "com.example/tool": "/opt/tool/bin/tool"}
 	_, err := Validate(ok)
 	require.NoError(t, err)
 

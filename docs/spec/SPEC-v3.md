@@ -253,6 +253,7 @@ version: "1.4.2"            # optional. Fallback version; see below.
 licenses: [Apache-2.0]      # optional. SPDX identifiers.
 provides: []                # optional. §5.
 providesFrom: {}            # optional. §9.7. Authored form only.
+providesCommands: true     # optional. §9.8. Authored form only.
 requires: []                # optional. §5.
 integrates: []              # optional. §5.
 conflicts: []               # optional. §5.
@@ -275,6 +276,7 @@ kits: []                    # optional. §3.4. Exclusive with build, dockerfile.
 | `version` | string | optional. Version-shaped ([§5.2](#52-versions)), or a build-phase arg reference expanded at publish. See below. |
 | `licenses` | list\<string\> | optional. SHOULD be SPDX identifiers. | <!-- tck: SPEC-v3 §4/licenses-spdx -->
 | `providesFrom` | map\<string, string\> | optional. Capability name to the absolute path of a file in the Kit's own filesystem; publishing states each name at the version of the package that owns the file. Workload only, and absent from the published descriptor. See [§9.7](#97-provides-stated-from-a-path). |
+| `providesCommands` | boolean | optional. `true` discovers package-owned executable commands in the final image's `PATH` and states their names and package versions in `provides`. Workload only, and absent from the published descriptor. See [§9.8](#98-provides-discovered-from-commands). |
 | `build` | string | optional. Literal Dockerfile text. Exclusive with `dockerfile` and `kits`. |
 | `dockerfile` | string | optional. Relative path inside the descriptor's directory; MUST NOT escape it (that directory is the build context's root). Exclusive with `build` and `kits`. | <!-- tck: SPEC-v3 §4/dockerfile-inside-context -->
 | `kits` | list\<kit\> | optional. The Kits this Kit's content is merged from ([§3.4](#34-kit-set)). Exclusive with `build` and `dockerfile`. |
@@ -320,7 +322,9 @@ conflicts: ["podman"]                           # must be absent from the resolv
 - A name whose version the author does not know — a tool the base image
   ships — is stated with `providesFrom` instead, which names the file
   and leaves the version to publishing
-  ([§9.7](#97-provides-stated-from-a-path)).
+  ([§9.7](#97-provides-stated-from-a-path)). A workload can also opt into
+  discovery of package-owned command names with `providesCommands: true`
+  ([§9.8](#98-provides-discovered-from-commands)).
 - Arg references are permitted in `provides` (and `version`) only — they are
   expanded at publish ([§9.1](#91-expansion)). `requires`, `integrates`, and
   `conflicts` MUST stay literal: they are what the resolver judges, and a <!-- tck: SPEC-v3 §5/requires-literal -->
@@ -357,7 +361,18 @@ first-come: reserving it is what keeps a name this specification has not
 defined yet — `rpm`, say — available to define, instead of already taken
 by whoever shipped first.
 
-`deb/` and `apk/` are the single labels defined so far, both for
+`cmd/`, `deb/`, and `apk/` are the single-label namespaces defined here.
+`cmd/<name>` names an executable command available through `PATH`, such
+as `cmd/jq`. It is distinct from a bare semantic capability such as
+`jq` and from a package inventory entry such as `deb/jq`. Authors can
+state command names in `provides` or `providesFrom`, and workloads can
+discover them through [§9.8](#98-provides-discovered-from-commands).
+A mixin that installs a command states its `cmd/` provide explicitly.
+The name alone does not establish a library ABI or a particular
+implementation's command-line options. The bare `openssl` shared-runtime
+contract, for example, remains separate from `cmd/openssl`.
+
+`deb/` and `apk/` are for
 [§9.6](#96-derived-provides), and both **MUST NOT** be authored: an entry <!-- tck: SPEC-v3 §5.1/derived-namespaces-reserved -->
 under either is evidence publishing read out of a filesystem, and an
 author writing one by hand would be asserting a fact about content rather
@@ -1340,7 +1355,7 @@ kind: workload
 provides: ["claude@${{ kit.args.version }}"]   # the author's own
 providesFrom:                                  # the base image's
   python: /usr/bin/python3
-  ssh: /usr/bin/ssh
+  cmd/ssh: /usr/bin/ssh
   docker-engine: /usr/bin/dockerd
 ```
 
@@ -1356,9 +1371,9 @@ is what a requirer means, and because it is the name that survives:
 `/usr/bin/python3` is there under every Python 3 a base image has
 shipped.
 
-- A key **MUST** be a capability name outside the namespaces <!-- tck: SPEC-v3 §9.7/name-is-authored -->
-  [§5.1](#51-names-and-namespaces) reserves, and **MUST NOT** name a
-  capability the Kit's `provides` also states, in either spelling. A
+- A key **MUST** be a capability name outside the `deb/` and `apk/` <!-- tck: SPEC-v3 §9.7/name-is-authored -->
+  package inventory namespaces [§5.1](#51-names-and-namespaces) reserves,
+  and absent from the Kit's `provides`, in either spelling. A
   capability has one version, and two entries for it leave a resolver to
   pick. A value is a literal, absolute, canonical path: arg references
   are not permitted, since the path names a file in the image and not an
@@ -1432,9 +1447,102 @@ own `version:` if it wants that annotation.
 
 `providesFrom` extends the unfinished schema-3 grammar in place. An
 authored descriptor using it requires a frontend that knows the field;
-an older one refuses it. Published descriptors do not change shape, so
-readers of published Kits are unaffected, and it adds no capability
-version.
+an older one refuses it. The field adds no capability version and does
+not change the published shape. A `cmd/` key also requires the namespace
+support described in [§9.8](#98-provides-discovered-from-commands),
+including in readers of published Kits.
+
+### 9.8 Provides discovered from commands
+
+`providesCommands` is a boolean. Setting it to `true` discovers commands
+the final workload image carries without listing each command in the
+authored descriptor:
+
+```yaml
+kind: workload
+version: "${{ kit.args.version }}"
+provides: ["claude@${{ kit.args.version }}"]
+providesCommands: true
+providesFrom:
+  python: /usr/bin/python3
+```
+
+The command's capability name is `cmd/<basename>`. Publishing reads dpkg or
+apk ownership records as in [§9.7](#97-provides-stated-from-a-path) and
+states `cmd/<basename>@version` using the owning package's version. For
+example, a package-owned `/usr/bin/tar` can publish `cmd/tar@1.35` on
+Debian or Alpine despite their different package namespaces. A consumer
+can require `cmd/tar >= 1.35` on either workload. The
+ordinary derived package inventory remains present beside these entries.
+
+- `providesCommands` **MUST** be refused on a mixin or a set, whenever <!-- tck: SPEC-v3 §9.8/workload-only -->
+  the key is present, including `false` or null. Like `providesFrom`,
+  the field reads a workload's own filesystem. Discovery runs only
+  when the authored value is `true`; omission or `false` leaves
+  existing command declarations unchanged.
+- Discovery **MUST** use each target platform's final image `PATH` and <!-- tck: SPEC-v3 §9.8/path-and-identity -->
+  `User`, without executing commands. A nonempty `PATH` containing an
+  empty or relative component fails the build because its command
+  selection depends on runtime working directory. An absent or empty
+  `PATH` yields no discovered entries and a diagnostic. Named users
+  and groups resolve against the image's account records. An identity
+  that cannot be resolved fails the build.
+- For each basename that is a valid capability name, discovery **MUST** <!-- tck: SPEC-v3 §9.8/selected-executable -->
+  select the first ordinary executable file in `PATH` order that the
+  image user can reach and execute, and name it `cmd/<basename>`.
+  Directory traversal and file
+  execute permissions apply after symbolic links resolve. Root still
+  needs at least one execute bit on the file. An earlier executable
+  shadows later files even when its package owner or version cannot
+  be established. A nonexecutable file does not shadow a later
+  executable. Missing directories, dangling links, link cycles,
+  directories, and special files contribute no command.
+- A discovered entry **MUST** take its version from exactly one <!-- tck: SPEC-v3 §9.8/package-version -->
+  installed owning package, under §9.7's ownership and version rules.
+  A missing package database or a filesystem read failure fails the
+  build. An unowned command, ambiguous ownership, or a version that
+  §9.6 cannot render omits that command with a diagnostic. The Kit's
+  `version:` is never a fallback for a discovered command.
+- An explicit `provides` entry or `providesFrom` key **MUST** take <!-- tck: SPEC-v3 §9.8/explicit-precedence -->
+  precedence over discovery of the same normalized capability name.
+  Discovery neither replaces the authored version nor appends a
+  duplicate. Only an explicit `cmd/openssl` reserves that command;
+  a bare `openssl` contract coexists with discovered `cmd/openssl`.
+  Explicit `providesFrom` resolution stays strict even
+  when command discovery is enabled.
+- Publishing **MUST** emit only discovered name and version pairs <!-- tck: SPEC-v3 §9.8/agreed-across-platforms -->
+  shared by every target platform, in sorted order. A command absent,
+  inaccessible, shadowed, or differently versioned on any platform is
+  omitted with a diagnostic. Discovery does not request individual
+  names, so disagreement omits an entry rather than failing the build.
+- The published descriptor **MUST NOT** carry `providesCommands`, <!-- tck: SPEC-v3 §9.8/not-published -->
+  including `false`, null, or a value inherited through a YAML merge.
+  Publishing replaces the instruction with ordinary `provides` entries.
+
+An owning package's version is package evidence. A BusyBox applet takes
+BusyBox's version, and a packaged wrapper takes its owner's version,
+which may differ from a payload's release. Discovery establishes neither
+library ABI contracts nor compatibility with every option of another
+implementation. Semantic aliases such as `python` for `python3`, and
+library contracts such as `libstdcxx`, remain explicit declarations or
+`providesFrom` entries.
+
+Discovery is opt-in because each emitted name participates in
+[§5.3](#53-resolution-semantics-consumer-contract)'s one-provider rule.
+A workload that discovers `cmd/gh` conflicts with a mixin that provides
+`cmd/gh`. An explicit declaration can choose that name's version, but cannot
+make two providers compose. Discovered entries also vote on
+`org.opencontainers.image.version` like other ordinary entries. A Kit
+that publishes multiple tool versions states its own `version:` to
+retain that annotation.
+
+This authored-only field extends the unfinished schema-3 grammar in
+place. An older frontend refuses authored descriptors using the field.
+Published descriptors retain their shape, but their `cmd/` entries
+require a reader that recognizes the new single-label namespace. Older
+frontends and runtimes reject these names. Existing bare requirements
+do not match `cmd/` names; publish the command providers before migrating
+consumers. No capability version changes.
 
 ---
 

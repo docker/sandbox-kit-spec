@@ -59,7 +59,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Capabilities this kit offers, optionally versioned as name@version. Nothing an author offers is provided implicitly. Bare names normalize into the default namespace (gh IS com.docker.kit/gh, like debian is docker.io/library/debian); third parties qualify under their own namespace, which never matches the bare form. The deb/ and apk/ namespaces are reserved: publishing fills them from the package databases in a workload's content, one entry per installed package, so do not author them."
+      "description": "Capabilities this kit offers, optionally versioned as name@version. Nothing an author offers is provided implicitly. Bare names normalize into the default namespace (gh IS com.docker.kit/gh, like debian is docker.io/library/debian); third parties qualify under their own namespace, which never matches the bare form. The cmd/ namespace names executable availability and may be authored explicitly; it never matches a bare name. The deb/ and apk/ namespaces are reserved: publishing fills them from the package databases in a workload's content, one entry per installed package, so do not author them."
     },
     "providesFrom": {
       "type": "object",
@@ -75,7 +75,11 @@
           "pattern": "\\$\\{\\{"
         }
       },
-      "description": "Authored form only, workload only. Capability name to the absolute path of a file in the kit's own filesystem. Publishing finds the installed package that owns the file, states name@<that package's version> in provides, and drops this field, so a published descriptor never carries it. For a tool the base image ships at a version the author does not know: python: /usr/bin/python3. A path no installed package owns, or one whose platforms disagree on the version, fails the build. Paths are literal; arg references are not allowed."
+      "description": "Authored form only, workload only. Capability name to the absolute path of a file in the kit's own filesystem. Publishing finds the installed package that owns the file, states name@<that package's version> in provides, and drops this field, so a published descriptor never carries it. For a tool the base image ships at a version the author does not know: cmd/python3: /usr/bin/python3. Semantic aliases such as python may also be stated explicitly. A path no installed package owns, or one whose platforms disagree on the version, fails the build. Paths are literal; arg references are not allowed."
+    },
+    "providesCommands": {
+      "type": "boolean",
+      "description": "Authored form only, workload only. Discover package-backed cmd/<basename> names from the final image PATH and user. Explicit provides and providesFrom entries for the same cmd/ name take precedence; bare semantic names remain separate. Publishing emits ordinary provides with the owning package version shared by every platform, then drops this field. Omitted or false disables discovery."
     },
     "requires": {
       "type": "array",
@@ -246,6 +250,16 @@
         }
       },
       "description": "providesFrom reads the filesystem the kit builds: a mixin's layers are a delta, where a package database is no inventory, and a set builds nothing."
+    },
+    {
+      "if": {
+        "required": ["providesCommands"]
+      },
+      "then": {
+        "properties": {"kind": {"const": "workload"}},
+        "not": {"required": ["kits"]}
+      },
+      "description": "Command discovery reads a workload's own complete filesystem; mixins and sets cannot opt in."
     },
     {
       "$ref": "#/definitions/noNul"

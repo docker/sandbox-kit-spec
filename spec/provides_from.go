@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -22,10 +23,11 @@ import (
 const DpkgInfoDir = "/var/lib/dpkg/info"
 
 // maxProvidesFromLinks bounds how many symbolic links one path is
-// followed through. Deeper than an alternatives chain ever is, and
-// small enough that a link cycle ends in a diagnostic rather than a
-// build that never does.
-const maxProvidesFromLinks = 16
+// followed through. Linux permits forty traversals per lookup. A lower
+// cutoff could skip the executable that actually wins PATH selection;
+// the bound still ends link cycles in a diagnostic rather than a build
+// that never does.
+const maxProvidesFromLinks = 40
 
 // validateProvidesFrom holds providesFrom to its grammar (§9.7).
 //
@@ -155,12 +157,18 @@ const maxDetachedNodes = 1 << 20
 // leaves every alias to it naming nothing and the document no longer
 // parsing.
 func WithoutProvidesFrom(raw []byte) ([]byte, error) {
+	return withoutRootField(raw, providesFromField)
+}
+
+// withoutRootField applies the same alias-safe rewrite to each authored
+// build instruction, so their published forms cannot diverge.
+func withoutRootField(raw []byte, field string) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("reparse descriptor: %w", err)
 	}
 	root := documentRoot(&doc)
-	edit := newFieldRemoval(providesFromField)
+	edit := newFieldRemoval(field)
 	if root == nil || !edit.carries(root) {
 		return raw, nil
 	}
@@ -168,16 +176,21 @@ func WithoutProvidesFrom(raw []byte) ([]byte, error) {
 	// Three passes, in this order. What is about to change is found
 	// first and nothing is touched, so that the second pass can copy an
 	// aliased node as the author wrote it; only then is anything removed.
+	comments := yamlCommentLines(&doc)
 	edit.plan(root)
 	edit.detachAliases(&doc)
 	edit.strip(root)
+	// Empty merge sources disappear too. Retain any annotations they
+	// carried beside the emitted facts instead of dropping the rationale
+	// along with a build-only instruction.
+	restoreYAMLComments(&doc, root, comments)
 	if edit.copied > maxDetachedNodes {
-		return nil, fmt.Errorf("%s is merged in through too many aliases to be removed; write it as a plain top-level field", providesFromField)
+		return nil, fmt.Errorf("%s is merged in through too many aliases to be removed; write it as a plain top-level field", field)
 	}
 
 	out, err := yaml.Marshal(&doc)
 	if err != nil {
-		return nil, fmt.Errorf("re-encode descriptor without %s: %w", providesFromField, err)
+		return nil, fmt.Errorf("re-encode descriptor without %s: %w", field, err)
 	}
 	// Parsed once more before it is handed back: this is the document
 	// that gets staged and signed, and a rewrite that left it unreadable
@@ -185,10 +198,10 @@ func WithoutProvidesFrom(raw []byte) ([]byte, error) {
 	// than as a failure somewhere later in the build.
 	var check yaml.Node
 	if err := yaml.Unmarshal(out, &check); err != nil {
-		return nil, fmt.Errorf("descriptor no longer parses with %s removed: %w", providesFromField, err)
+		return nil, fmt.Errorf("descriptor no longer parses with %s removed: %w", field, err)
 	}
-	if newFieldRemoval(providesFromField).carries(documentRoot(&check)) {
-		return nil, fmt.Errorf("%s could not be removed from the descriptor; write it as a plain top-level field", providesFromField)
+	if newFieldRemoval(field).carries(documentRoot(&check)) {
+		return nil, fmt.Errorf("%s could not be removed from the descriptor; write it as a plain top-level field", field)
 	}
 	return out, nil
 }
@@ -398,7 +411,13 @@ func (e *fieldRemoval) detachAliases(n *yaml.Node) {
 		if e.removed[n.Alias] || e.edited[n.Alias] {
 			// Onto the alias node itself, so whatever holds it now
 			// holds the copy.
+			// The alias may carry a reader's comment of its own. Copying
+			// the target must not discard that annotation.
+			head, line, foot := n.HeadComment, n.LineComment, n.FootComment
 			*n = *e.detachedCopy(n.Alias)
+			n.HeadComment = joinYAMLComments(n.HeadComment, head)
+			n.LineComment = joinYAMLComments(n.LineComment, line)
+			n.FootComment = joinYAMLComments(n.FootComment, foot)
 		}
 		return
 	}
@@ -506,6 +525,12 @@ type ImageEntry struct {
 	Name string
 	Dir  bool
 	Link string
+	// Mode and identity describe the entry itself, without following a
+	// symbolic link. Command discovery needs these to distinguish a
+	// runnable file from one merely present in the package inventory.
+	Mode fs.FileMode
+	UID  uint32
+	GID  uint32
 }
 
 // ImageFiles reads one platform's filesystem. It is the whole of what
@@ -625,7 +650,8 @@ func readFileOwners(ctx context.Context, files ImageFiles) (*fileOwners, error) 
 		// To the directory the link really leads to, however many
 		// links that takes, so one substitution is the whole answer. A
 		// link that leads nowhere is no alias for anything.
-		target, reached, err := o.realDirectory(ctx, []string{e.Name})
+		links := 0
+		target, reached, err := o.realDirectory(ctx, []string{e.Name}, &links)
 		if err != nil {
 			return nil, err
 		}
@@ -839,8 +865,13 @@ func (o *fileOwners) canonical(file string) string {
 // records the path that way.
 func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 	current := file
-	for range maxProvidesFromLinks {
-		resolved, reached, err := o.resolveDirectories(ctx, current)
+	// Directory and file links share one budget for this lookup, as
+	// they do when the system resolves a path. Other requested paths
+	// get their own budget rather than sharing fileOwners state.
+	links := 0
+	// The terminal file needs a lookup after the last permitted link.
+	for {
+		resolved, reached, err := o.resolveDirectories(ctx, current, &links)
 		if err != nil {
 			return "", err
 		}
@@ -857,12 +888,12 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 		}
 		if !present {
 			if current != file {
-				return "", fmt.Errorf("%s leads to %s, which does not exist in the image", file, current)
+				return "", ownershipErrorf("%s leads to %s, which does not exist in the image", file, current)
 			}
-			return "", fmt.Errorf("%s does not exist in the image", file)
+			return "", ownershipErrorf("%s does not exist in the image", file)
 		}
 		if entry.Dir {
-			return "", fmt.Errorf("%s is a directory; name a file a package installs, such as the command itself", current)
+			return "", ownershipErrorf("%s is a directory; name a file a package installs, such as the command itself", current)
 		}
 		owners := o.owners[resolved]
 		// Only a spelling with nothing to collapse can be compared as
@@ -875,7 +906,10 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 			return o.ownerVersion(file, owners)
 		}
 		if entry.Link == "" {
-			return "", fmt.Errorf("%s belongs to no installed package; a file a recipe placed has no package to take a version from, so state its version in provides", current)
+			return "", ownershipErrorf("%s belongs to no installed package; a file a recipe placed has no package to take a version from, so state its version in provides", current)
+		}
+		if links++; links > maxProvidesFromLinks {
+			return "", ownershipErrorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
 		}
 		// Relative to where the link really is, and left as written:
 		// resolveDirectories walks it a component at a time, which is
@@ -886,7 +920,6 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 			current = path.Dir(resolved) + "/" + current
 		}
 	}
-	return "", fmt.Errorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
 }
 
 // resolveDirectories returns file with every directory on the way to it
@@ -904,16 +937,16 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 // a package recorded would mean a directory read per directory in the
 // image, so recorded paths are compared as recorded, through top-level
 // links only.
-func (o *fileOwners) resolveDirectories(ctx context.Context, file string) (resolved string, reached bool, err error) {
+func (o *fileOwners) resolveDirectories(ctx context.Context, file string, links *int) (resolved string, reached bool, err error) {
 	parts := strings.Split(file, "/")
 	// A path that ends in a slash, a "." or a ".." can only name a
 	// directory, so all of it is walked as one: a file with a slash
 	// after it is refused, as the system refuses it, and a directory
 	// is handed back for the caller to say that it is one.
 	if last := parts[len(parts)-1]; last == "" || last == "." || last == ".." {
-		return o.realDirectory(ctx, parts)
+		return o.realDirectory(ctx, parts, links)
 	}
-	dir, reached, err := o.realDirectory(ctx, parts[:len(parts)-1])
+	dir, reached, err := o.realDirectory(ctx, parts[:len(parts)-1], links)
 	if err != nil || !reached {
 		return "", false, err
 	}
@@ -930,10 +963,9 @@ func (o *fileOwners) resolveDirectories(ctx context.Context, file string) (resol
 // Nothing is returned for the path then. Stopping is the point — the
 // components still pending are not a remainder to append, since a ".."
 // among them would be taken from somewhere the walk never got to.
-func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir string, reached bool, err error) {
+func (o *fileOwners) realDirectory(ctx context.Context, parts []string, links *int) (dir string, reached bool, err error) {
 	pending := append([]string(nil), parts...)
 	resolved := "/"
-	links := 0
 	for len(pending) > 0 {
 		part := pending[0]
 		pending = pending[1:]
@@ -953,7 +985,8 @@ func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir str
 		case !present:
 			return "", false, nil
 		case entry.Link != "":
-			if links++; links > maxProvidesFromLinks {
+			*links += 1
+			if *links > maxProvidesFromLinks {
 				return "", false, nil
 			}
 			if path.IsAbs(entry.Link) {
@@ -974,11 +1007,11 @@ func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir str
 func (o *fileOwners) ownerVersion(file string, owners map[string]bool) (string, error) {
 	keys := slices.Sorted(maps.Keys(owners))
 	if len(keys) > 1 {
-		return "", fmt.Errorf("%s is listed by %s; a version comes from one package, so name a file only one of them installs", file, strings.Join(keys, " and "))
+		return "", ownershipErrorf("%s is listed by %s; a version comes from one package, so name a file only one of them installs", file, strings.Join(keys, " and "))
 	}
 	version := o.versions[keys[0]]
 	if version == "" {
-		return "", fmt.Errorf("%s belongs to %s, whose recorded version this model cannot name (§9.6); state the capability's version in provides", file, keys[0])
+		return "", ownershipErrorf("%s belongs to %s, whose recorded version this model cannot name (§9.6); state the capability's version in provides", file, keys[0])
 	}
 	return version, nil
 }
@@ -1002,4 +1035,50 @@ func (o *fileOwners) entry(ctx context.Context, file string) (ImageEntry, bool, 
 		}
 	}
 	return ImageEntry{}, false, nil
+}
+
+// yamlCommentLines walks only written content. Following alias targets
+// would count the same author's comment twice and can enter YAML cycles.
+func yamlCommentLines(n *yaml.Node) []string {
+	var out []string
+	for _, comment := range []string{n.HeadComment, n.LineComment} {
+		if comment != "" {
+			out = append(out, strings.Split(comment, "\n")...)
+		}
+	}
+	for _, child := range n.Content {
+		out = append(out, yamlCommentLines(child)...)
+	}
+	if n.FootComment != "" {
+		out = append(out, strings.Split(n.FootComment, "\n")...)
+	}
+	return out
+}
+
+// Removal can orphan comments on keys, values, aliases, and empty merges.
+// Compare occurrences rather than a set so repeated annotations survive.
+func restoreYAMLComments(doc, root *yaml.Node, before []string) {
+	remaining := map[string]int{}
+	for _, line := range yamlCommentLines(doc) {
+		remaining[line]++
+	}
+	var lost []string
+	for _, line := range before {
+		if remaining[line] > 0 {
+			remaining[line]--
+		} else {
+			lost = append(lost, line)
+		}
+	}
+	root.FootComment = joinYAMLComments(root.FootComment, strings.Join(lost, "\n"))
+}
+
+func joinYAMLComments(left, right string) string {
+	if left == "" {
+		return right
+	}
+	if right == "" {
+		return left
+	}
+	return left + "\n" + right
 }

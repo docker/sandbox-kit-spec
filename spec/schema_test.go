@@ -843,7 +843,8 @@ func TestProvidesFromSchemaMatchesGrammar(t *testing.T) {
 
 	reserved := regexp.MustCompile(at(t, field, "propertyNames", "not")["pattern"].(string))
 	for namespace := range reservedNamespaces {
-		require.True(t, reserved.MatchString(namespace+"/bash"), "the schema admits a providesFrom key under %s/", namespace)
+		require.Equal(t, IsDerivedProvide(namespace+"/bash"), reserved.MatchString(namespace+"/bash"),
+			"the schema and validator disagree on authoring a providesFrom key under %s/", namespace)
 	}
 	require.False(t, reserved.MatchString("bash"))
 	require.False(t, reserved.MatchString("com.example/bash"))

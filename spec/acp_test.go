@@ -271,7 +271,7 @@ func TestACPSchema(t *testing.T) {
 	pattern := regexp.MustCompile(literalPattern(t, at(t, props, "agent")))
 	literalAgent := literalOrArgRefBranches(t, at(t, props, "agent"))[0].(map[string]any)
 	namespaceOverflow := regexp.MustCompile(at(t, literalAgent, "not")["pattern"].(string))
-	for _, agent := range []string{"claude", "codex", "com.docker.kit/claude", "com.example/agent", "deb/agent", "apk/agent", "Claude", "", " claude ", "claude@1.0.0", "com..example/agent", "example/agent", strings.Repeat("a", 65)} {
+	for _, agent := range []string{"claude", "codex", "com.docker.kit/claude", "com.example/agent", "deb/agent", "apk/agent", "cmd/agent", "Claude", "", " claude ", "claude@1.0.0", "com..example/agent", "example/agent", strings.Repeat("a", 65)} {
 		require.Equal(t, validCapabilityName(agent), pattern.MatchString(agent) && !namespaceOverflow.MatchString(agent), "agent %q", agent)
 	}
 	// Valid label lengths alone admit a 255-character namespace. Exercise
