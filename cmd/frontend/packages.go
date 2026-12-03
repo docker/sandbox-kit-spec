@@ -85,7 +85,7 @@ func commandProvides(ctx context.Context, enabled bool, provides []string, from 
 	if !enabled {
 		return spec.CommandDiscovery{}, nil
 	}
-	reserved := make([]string, 0, len(provides)+len(from))
+	var reserved []string
 	for _, entry := range provides {
 		p, err := spec.ParseProvide(entry)
 		if err != nil {
