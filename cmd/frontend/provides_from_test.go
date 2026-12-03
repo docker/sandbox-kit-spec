@@ -25,6 +25,13 @@ type packagedReference struct {
 	links map[string]string
 }
 
+func (r packagedReference) StatFile(_ context.Context, req gwclient.StatRequest) (*fstypes.Stat, error) {
+	if req.Path == "/" {
+		return &fstypes.Stat{Path: "/", Mode: uint32(os.ModeDir | 0o755)}, nil
+	}
+	return nil, fs.ErrNotExist
+}
+
 func (r packagedReference) ReadFile(_ context.Context, req gwclient.ReadRequest) ([]byte, error) {
 	body, ok := r.files[req.Filename]
 	if !ok {

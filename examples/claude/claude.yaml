@@ -10,6 +10,11 @@ licenses: [SEE LICENSE IN https://github.com/anthropics/claude-code/blob/main/LI
 
 kind: workload
 
+# Discovered tool versions vary independently of the Claude release.
+# Keep the kit release explicit instead of inferring it from provides.
+version: "${{ kit.args.version }}"
+providesCommands: true
+
 # The version is declared once: validated here, handed to the dockerfile
 # as the installer pin, expanded into the provide. Model selection is
 # create-phase: `--kit-arg model=… reasoningEffort=…`, or a kits[]

@@ -142,6 +142,18 @@ ship content. Decide per hook whether it becomes a layer — the rule, and the
 five cases where a hook is still correct, are in
 [FIELD-MAPPING.md](FIELD-MAPPING.md#lifecycle1).
 
+When replacing distribution-specific tool dependencies, name the runtime
+command a mixin actually uses. A workload can state selected aliases
+through `providesFrom`, or opt into package-owned command discovery with
+`providesCommands: true`. Read
+[the command discovery guidance](../create-kit-v3/SKILL.md) before opting
+in. Verify the emitted names and versions on every platform before
+changing consumers' `requires`. Discovery uses executable basenames and
+package versions, so retain explicit semantic aliases and library
+contracts. Keep downloaded agents in explicit `provides` and state the
+Kit's own `version:`. The opt-in is workload-only and disappears from
+published descriptors; do not copy it to the mixin variant.
+
 ### 3. Add the `-mixin` variant
 
 Every workload kit gets a sibling `<kit>-mixin/` holding

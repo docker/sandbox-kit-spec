@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -155,12 +156,18 @@ const maxDetachedNodes = 1 << 20
 // leaves every alias to it naming nothing and the document no longer
 // parsing.
 func WithoutProvidesFrom(raw []byte) ([]byte, error) {
+	return withoutRootField(raw, providesFromField)
+}
+
+// withoutRootField applies the same alias-safe rewrite to each authored
+// build instruction, so their published forms cannot diverge.
+func withoutRootField(raw []byte, field string) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("reparse descriptor: %w", err)
 	}
 	root := documentRoot(&doc)
-	edit := newFieldRemoval(providesFromField)
+	edit := newFieldRemoval(field)
 	if root == nil || !edit.carries(root) {
 		return raw, nil
 	}
@@ -168,16 +175,21 @@ func WithoutProvidesFrom(raw []byte) ([]byte, error) {
 	// Three passes, in this order. What is about to change is found
 	// first and nothing is touched, so that the second pass can copy an
 	// aliased node as the author wrote it; only then is anything removed.
+	comments := yamlCommentLines(&doc)
 	edit.plan(root)
 	edit.detachAliases(&doc)
 	edit.strip(root)
+	// Empty merge sources disappear too. Retain any annotations they
+	// carried beside the emitted facts instead of dropping the rationale
+	// along with a build-only instruction.
+	restoreYAMLComments(&doc, root, comments)
 	if edit.copied > maxDetachedNodes {
-		return nil, fmt.Errorf("%s is merged in through too many aliases to be removed; write it as a plain top-level field", providesFromField)
+		return nil, fmt.Errorf("%s is merged in through too many aliases to be removed; write it as a plain top-level field", field)
 	}
 
 	out, err := yaml.Marshal(&doc)
 	if err != nil {
-		return nil, fmt.Errorf("re-encode descriptor without %s: %w", providesFromField, err)
+		return nil, fmt.Errorf("re-encode descriptor without %s: %w", field, err)
 	}
 	// Parsed once more before it is handed back: this is the document
 	// that gets staged and signed, and a rewrite that left it unreadable
@@ -185,10 +197,10 @@ func WithoutProvidesFrom(raw []byte) ([]byte, error) {
 	// than as a failure somewhere later in the build.
 	var check yaml.Node
 	if err := yaml.Unmarshal(out, &check); err != nil {
-		return nil, fmt.Errorf("descriptor no longer parses with %s removed: %w", providesFromField, err)
+		return nil, fmt.Errorf("descriptor no longer parses with %s removed: %w", field, err)
 	}
-	if newFieldRemoval(providesFromField).carries(documentRoot(&check)) {
-		return nil, fmt.Errorf("%s could not be removed from the descriptor; write it as a plain top-level field", providesFromField)
+	if newFieldRemoval(field).carries(documentRoot(&check)) {
+		return nil, fmt.Errorf("%s could not be removed from the descriptor; write it as a plain top-level field", field)
 	}
 	return out, nil
 }
@@ -398,7 +410,13 @@ func (e *fieldRemoval) detachAliases(n *yaml.Node) {
 		if e.removed[n.Alias] || e.edited[n.Alias] {
 			// Onto the alias node itself, so whatever holds it now
 			// holds the copy.
+			// The alias may carry a reader's comment of its own. Copying
+			// the target must not discard that annotation.
+			head, line, foot := n.HeadComment, n.LineComment, n.FootComment
 			*n = *e.detachedCopy(n.Alias)
+			n.HeadComment = joinYAMLComments(n.HeadComment, head)
+			n.LineComment = joinYAMLComments(n.LineComment, line)
+			n.FootComment = joinYAMLComments(n.FootComment, foot)
 		}
 		return
 	}
@@ -506,6 +524,12 @@ type ImageEntry struct {
 	Name string
 	Dir  bool
 	Link string
+	// Mode and identity describe the entry itself, without following a
+	// symbolic link. Command discovery needs these to distinguish a
+	// runnable file from one merely present in the package inventory.
+	Mode fs.FileMode
+	UID  uint32
+	GID  uint32
 }
 
 // ImageFiles reads one platform's filesystem. It is the whole of what
@@ -857,12 +881,12 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 		}
 		if !present {
 			if current != file {
-				return "", fmt.Errorf("%s leads to %s, which does not exist in the image", file, current)
+				return "", ownershipErrorf("%s leads to %s, which does not exist in the image", file, current)
 			}
-			return "", fmt.Errorf("%s does not exist in the image", file)
+			return "", ownershipErrorf("%s does not exist in the image", file)
 		}
 		if entry.Dir {
-			return "", fmt.Errorf("%s is a directory; name a file a package installs, such as the command itself", current)
+			return "", ownershipErrorf("%s is a directory; name a file a package installs, such as the command itself", current)
 		}
 		owners := o.owners[resolved]
 		// Only a spelling with nothing to collapse can be compared as
@@ -875,7 +899,7 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 			return o.ownerVersion(file, owners)
 		}
 		if entry.Link == "" {
-			return "", fmt.Errorf("%s belongs to no installed package; a file a recipe placed has no package to take a version from, so state its version in provides", current)
+			return "", ownershipErrorf("%s belongs to no installed package; a file a recipe placed has no package to take a version from, so state its version in provides", current)
 		}
 		// Relative to where the link really is, and left as written:
 		// resolveDirectories walks it a component at a time, which is
@@ -886,7 +910,7 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 			current = path.Dir(resolved) + "/" + current
 		}
 	}
-	return "", fmt.Errorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
+	return "", ownershipErrorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
 }
 
 // resolveDirectories returns file with every directory on the way to it
@@ -974,11 +998,11 @@ func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir str
 func (o *fileOwners) ownerVersion(file string, owners map[string]bool) (string, error) {
 	keys := slices.Sorted(maps.Keys(owners))
 	if len(keys) > 1 {
-		return "", fmt.Errorf("%s is listed by %s; a version comes from one package, so name a file only one of them installs", file, strings.Join(keys, " and "))
+		return "", ownershipErrorf("%s is listed by %s; a version comes from one package, so name a file only one of them installs", file, strings.Join(keys, " and "))
 	}
 	version := o.versions[keys[0]]
 	if version == "" {
-		return "", fmt.Errorf("%s belongs to %s, whose recorded version this model cannot name (§9.6); state the capability's version in provides", file, keys[0])
+		return "", ownershipErrorf("%s belongs to %s, whose recorded version this model cannot name (§9.6); state the capability's version in provides", file, keys[0])
 	}
 	return version, nil
 }
@@ -1002,4 +1026,50 @@ func (o *fileOwners) entry(ctx context.Context, file string) (ImageEntry, bool, 
 		}
 	}
 	return ImageEntry{}, false, nil
+}
+
+// yamlCommentLines walks only written content. Following alias targets
+// would count the same author's comment twice and can enter YAML cycles.
+func yamlCommentLines(n *yaml.Node) []string {
+	var out []string
+	for _, comment := range []string{n.HeadComment, n.LineComment} {
+		if comment != "" {
+			out = append(out, strings.Split(comment, "\n")...)
+		}
+	}
+	for _, child := range n.Content {
+		out = append(out, yamlCommentLines(child)...)
+	}
+	if n.FootComment != "" {
+		out = append(out, strings.Split(n.FootComment, "\n")...)
+	}
+	return out
+}
+
+// Removal can orphan comments on keys, values, aliases, and empty merges.
+// Compare occurrences rather than a set so repeated annotations survive.
+func restoreYAMLComments(doc, root *yaml.Node, before []string) {
+	remaining := map[string]int{}
+	for _, line := range yamlCommentLines(doc) {
+		remaining[line]++
+	}
+	var lost []string
+	for _, line := range before {
+		if remaining[line] > 0 {
+			remaining[line]--
+		} else {
+			lost = append(lost, line)
+		}
+	}
+	root.FootComment = joinYAMLComments(root.FootComment, strings.Join(lost, "\n"))
+}
+
+func joinYAMLComments(left, right string) string {
+	if left == "" {
+		return right
+	}
+	if right == "" {
+		return left
+	}
+	return left + "\n" + right
 }

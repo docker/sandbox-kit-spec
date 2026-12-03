@@ -262,6 +262,41 @@ docker run --rm <base> sh -c 'grep -lx /usr/bin/python3 /var/lib/dpkg/info/*.lis
 Do not state a name a mixin exists to provide. One name has one provider
 (§5.3), so a workload that states `gh` stops composing with the `gh` kit.
 
+**Opt into command discovery when the workload should provide its PATH.**
+Use `providesCommands: true` on a workload that builds its own content
+(§9.8). Publishing discovers package-owned executable commands on the
+final image's `PATH`, using dpkg or apk file ownership and package
+versions. Existing `provides` and `providesFrom` names take precedence:
+
+```yaml
+kind: workload
+version: "${{ kit.args.version }}"
+provides: ["claude@${{ kit.args.version }}"]
+providesCommands: true
+providesFrom:
+  python: /usr/bin/python3
+```
+
+Keep downloaded tools in explicit `provides`. Keep semantic aliases and
+library contracts in `providesFrom`; command discovery cannot infer
+that `python3` should also provide `python` or that a command promises a
+library ABI. BusyBox applets carry their owning package's version, not
+the release of GNU tools with the same names. Discovery follows the
+first executable in `PATH`, so an unowned earlier executable suppresses
+a later package-owned command of the same name. Only name and version
+pairs present on every built platform are emitted.
+
+Do not use the field on mixins or sets. Use absolute `PATH` components;
+empty or relative components in a nonempty `PATH` fail discovery. The
+field disappears from the published descriptor. Older frontends reject
+it in authored descriptors, so use a frontend implementing §9.8.
+
+Inspect the emitted names before adopting this opt-in. Each name has
+one provider, so discovering `gh` prevents composition with the `gh`
+mixin. Keep `providesFrom` for a selected set of base commands when that
+conflict would be unwanted. State the Kit's own `version:` to preserve
+its OCI version annotation when discovery adds several tool versions.
+
 **`requires` is a closed-set check**: a name nothing in the composition
 provides makes your kit refuse to compose *anywhere*, which is worse than
 saying nothing. It constrains the composed **runtime** set, not your builder —
@@ -511,7 +546,7 @@ varies, keep the rest exact and vary only that part:
 - [SPEC-v3.md](https://github.com/docker/sandbox-kit-spec/blob/main/docs/spec/SPEC-v3.md)
   — the grammar. §3 authoring forms, §5 provides/requires, §6 args,
   §7 capabilities, §9.6 derived provides, §9.7 provides stated from a
-  path.
+  path, §9.8 command discovery.
 - [capability pages](https://github.com/docker/sandbox-kit-spec/tree/main/docs/spec/capabilities/com.docker.sandbox)
   — normative per type.
 - [examples](https://github.com/docker/sandbox-kit-spec/tree/main/examples) —

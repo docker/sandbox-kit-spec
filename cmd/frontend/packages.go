@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/containerd/platforms"
 	gwclient "github.com/moby/buildkit/frontend/gateway/client"
+	ocispecs "github.com/opencontainers/image-spec/specs-go/v1"
+	fstypes "github.com/tonistiigi/fsutil/types"
 
 	"github.com/docker/sandbox-kit-spec/v3/spec"
 )
@@ -74,6 +78,57 @@ func statedProvides(ctx context.Context, from map[string]string, builds []platfo
 	return spec.ProvidesFromPaths(ctx, from, files)
 }
 
+// commandProvides adapts final image configuration and filesystem facts to
+// command discovery. The opt-in is checked before decoding configuration or
+// reading file lists, so existing kits keep their publication behavior.
+func commandProvides(ctx context.Context, enabled bool, provides []string, from map[string]string, builds []platformBuild) (spec.CommandDiscovery, error) {
+	if !enabled {
+		return spec.CommandDiscovery{}, nil
+	}
+	reserved := make([]string, 0, len(provides)+len(from))
+	for _, entry := range provides {
+		p, err := spec.ParseProvide(entry)
+		if err != nil {
+			return spec.CommandDiscovery{}, err
+		}
+		reserved = append(reserved, p.Name)
+	}
+	for name := range from {
+		reserved = append(reserved, name)
+	}
+	files := make([]spec.CommandPlatform, 0, len(builds))
+	for _, b := range builds {
+		p := spec.CommandPlatform{PlatformFiles: spec.PlatformFiles{
+			Platform: platforms.FormatAll(platformOrDefault(b.platform)),
+		}}
+		if b.ref != nil {
+			p.Files = imageFiles{ref: b.ref}
+			root, err := b.ref.StatFile(ctx, gwclient.StatRequest{Path: "/"})
+			if err != nil {
+				return spec.CommandDiscovery{}, fmt.Errorf("command provides on %s: stat image root: %w", p.Platform, err)
+			}
+			if root == nil {
+				return spec.CommandDiscovery{}, fmt.Errorf("command provides on %s: image root has no metadata", p.Platform)
+			}
+			p.Root = imageEntry(root)
+		}
+		var config ocispecs.Image
+		if len(b.config) > 0 {
+			if err := json.Unmarshal(b.config, &config); err != nil {
+				return spec.CommandDiscovery{}, fmt.Errorf("command provides on %s: parse final image config: %w", p.Platform, err)
+			}
+		}
+		p.User = config.Config.User
+		for _, entry := range config.Config.Env {
+			if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+				p.Path = value
+			}
+		}
+		files = append(files, p)
+	}
+	return spec.DiscoverCommandProvides(ctx, files, reserved)
+}
+
 // imageFiles reads a solved filesystem for the spec package, which
 // knows what to look for and not what a BuildKit reference is.
 type imageFiles struct{ ref gwclient.Reference }
@@ -96,11 +151,20 @@ func (f imageFiles) ReadDir(ctx context.Context, name string) ([]spec.ImageEntry
 	}
 	entries := make([]spec.ImageEntry, 0, len(stats))
 	for _, st := range stats {
-		entries = append(entries, spec.ImageEntry{
-			Name: st.Path,
-			Dir:  os.FileMode(st.Mode).IsDir(),
-			Link: st.Linkname,
-		})
+		entries = append(entries, imageEntry(st))
 	}
 	return entries, true, nil
+}
+
+// imageEntry preserves permission facts for both directory children and
+// the root, whose metadata cannot be obtained by listing its parent.
+func imageEntry(st *fstypes.Stat) spec.ImageEntry {
+	return spec.ImageEntry{
+		Name: st.Path,
+		Dir:  os.FileMode(st.Mode).IsDir(),
+		Link: st.Linkname,
+		Mode: os.FileMode(st.Mode),
+		UID:  st.Uid,
+		GID:  st.Gid,
+	}
 }

@@ -62,6 +62,7 @@ func Validate(d *Descriptor) (warnings []string, err error) {
 	errs.add(validateIconURL(d.IconURL))
 	errs.add(validateCapabilityNames(d))
 	errs.add(validateProvidesFrom(d))
+	errs.add(validateProvidesCommands(d))
 	errs.add(validateCapabilityEntries(d))
 	errs.add(validateArgs(d.Args))
 	errs.add(validateRecipe(d))
@@ -246,6 +247,7 @@ func ValidateRaw(raw []byte, d *Descriptor) (warnings []string, err error) {
 	errs.add(err)
 	errs.add(validateRawBuildSecrets(raw, d))
 	errs.add(validateRawProvidesFrom(raw, d))
+	errs.add(validateRawProvidesCommands(raw, d))
 
 	sizeWarnings, sizeErr := validateSize(raw)
 	warnings = append(warnings, sizeWarnings...)
@@ -366,6 +368,11 @@ func ValidatePublished(raw []byte, d *Descriptor) (warnings []string, err error)
 	// that does not know the field refuses them just the same.
 	if len(d.ProvidesFrom) > 0 || carriesProvidesFrom(raw) {
 		errs.add(fieldErrorf("providesFrom", "published descriptor still carries providesFrom; publishing states those entries in provides and drops the field, so this artifact was never resolved"))
+	}
+	// Even false or null is an authored instruction an older strict
+	// runtime cannot read. Inspect bytes as well as the decoded pointer.
+	if d.ProvidesCommands != nil || carriesProvidesCommands(raw) {
+		errs.add(fieldErrorf("providesCommands", "published descriptor still carries providesCommands; publishing states discovered entries in provides and drops the field"))
 	}
 	// §9.2 is a property of every published descriptor, not only of the
 	// frontend's build path, so third-party artifacts are held to it too.

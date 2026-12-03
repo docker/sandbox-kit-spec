@@ -14,6 +14,10 @@ import (
 func TestDefaultContextSelectionThroughPublicAPIs(t *testing.T) {
 	raw, err := os.ReadFile("../examples/shell/shell.yaml")
 	require.NoError(t, err)
+	// This registry fixture publishes declarations for capability selection,
+	// without an image build that could consume authored discovery switches.
+	raw, err = spec.WithoutProvidesCommands(raw)
+	require.NoError(t, err)
 	shell, err := spec.Decode(raw)
 	require.NoError(t, err)
 	for _, method := range []string{"Resolve", "ResolvePartial", "Assemble"} {
