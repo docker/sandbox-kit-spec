@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -134,6 +135,124 @@ func TestDiscoverCommandProvidesPermissions(t *testing.T) {
 			got, err := DiscoverCommandProvides(context.Background(), platforms, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"))
+		})
+	}
+}
+
+func TestDiscoverCommandProvidesEmptyGroupSuffix(t *testing.T) {
+	for _, user := range []string{"app:", "1000:"} {
+		t.Run(user, func(t *testing.T) {
+			image := commandDebian()
+			image.fakeImage["/etc/passwd"] = "app:x:1000:3000::/:/bin/sh\n"
+			image.fakeImage["/etc/group"] = "tools:x:2000:app\n"
+			image.metadata["/usr/bin/ssh"] = ImageEntry{Mode: 0010, GID: 2000}
+			platforms := commandPlatforms(image)
+			platforms[0].User = user
+			got, err := DiscoverCommandProvides(t.Context(), platforms, nil)
+			require.NoError(t, err)
+			require.Contains(t, got.Provides, "cmd/ssh@10.0", "an empty suffix retains supplementary membership")
+
+			image.metadata["/usr/bin/ssh"] = ImageEntry{Mode: 0010, GID: 3000}
+			got, err = DiscoverCommandProvides(t.Context(), platforms, nil)
+			require.NoError(t, err)
+			require.Contains(t, got.Provides, "cmd/ssh@10.0", "an empty suffix retains the passwd primary group")
+		})
+	}
+}
+
+func TestDiscoverCommandProvidesIgnoresCommentedAccounts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		user, passwd, group string
+		gid                 uint32
+		available           bool
+	}{
+		"commented primary group grants nothing": {
+			user: "1000", passwd: "#old:x:1000:2000::/home/old:/bin/sh\napp:x:1000:3000::/:/bin/sh\n",
+			gid: 2000,
+		},
+		"real primary group after comment": {
+			user: "1000", passwd: "#old:x:1000:2000::/home/old:/bin/sh\napp:x:1000:3000::/:/bin/sh\n",
+			gid: 3000, available: true,
+		},
+		"commented supplementary group grants nothing": {
+			user: "app", passwd: "app:x:1000:3000::/:/bin/sh\n", group: "#tools:x:2000:app\n",
+			gid: 2000,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			image := commandDebian()
+			image.fakeImage["/etc/passwd"], image.fakeImage["/etc/group"] = tc.passwd, tc.group
+			image.metadata["/usr/bin/ssh"] = ImageEntry{Mode: 0010, GID: tc.gid}
+			platforms := commandPlatforms(image)
+			platforms[0].User = tc.user
+			got, err := DiscoverCommandProvides(t.Context(), platforms, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"))
+		})
+	}
+}
+
+// The earlier command resolves through these unowned links to a different
+// package than the later PATH entry, making wrong precedence observable.
+func addCommandLinkChain(image fakeImage, start, target string, links int) {
+	for i := links - 1; i >= 0; i-- {
+		name := start
+		if i > 0 {
+			name = "/opt/command-links/" + strconv.Itoa(i)
+		}
+		image[name] = "-> " + target
+		target = name
+	}
+}
+
+func TestDiscoverCommandProvidesSymlinkLookupLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		links   int
+		cycle   bool
+		version string
+	}{
+		{name: "seventeen links preserve earlier PATH command", links: 17, version: "5.2.37"},
+		{name: "forty links preserve earlier PATH command", links: 40, version: "5.2.37"},
+		{name: "forty-one links leave the later command", links: 41, version: "10.0"},
+		{name: "cycle leaves the later command", links: 2, cycle: true, version: "10.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			image := commandDebian()
+			target := "/usr/bin/bash"
+			if tc.cycle {
+				target = "/usr/local/bin/ssh"
+			}
+			addCommandLinkChain(image.fakeImage, "/usr/local/bin/ssh", target, tc.links)
+			got, err := DiscoverCommandProvides(t.Context(), commandPlatforms(image), nil)
+			require.NoError(t, err)
+			var commands []string
+			for _, entry := range got.Provides {
+				if strings.HasPrefix(entry, "cmd/ssh@") {
+					commands = append(commands, entry)
+				}
+			}
+			require.Equal(t, []string{"cmd/ssh@" + tc.version}, commands)
+		})
+	}
+}
+
+func TestDiscoverCommandProvidesDirectorySymlinkLookupLimit(t *testing.T) {
+	for _, links := range []int{17, 40, 41} {
+		t.Run(strconv.Itoa(links), func(t *testing.T) {
+			image := commandDebian()
+			image.fakeImage["/opt/early/ssh"] = "elf"
+			image.fakeImage[DpkgInfoDir+"/bash.list"] += "/opt/early/ssh\n"
+			addCommandLinkChain(image.fakeImage, "/opt/command-directory", "/opt/early", links)
+			platforms := commandPlatforms(image)
+			platforms[0].Path = "/opt/command-directory:/usr/bin"
+			got, err := DiscoverCommandProvides(t.Context(), platforms, nil)
+			require.NoError(t, err)
+			version := "5.2.37"
+			if links > 40 {
+				version = "10.0"
+			}
+			require.Contains(t, got.Provides, "cmd/ssh@"+version)
 		})
 	}
 }

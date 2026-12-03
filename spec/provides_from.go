@@ -23,10 +23,11 @@ import (
 const DpkgInfoDir = "/var/lib/dpkg/info"
 
 // maxProvidesFromLinks bounds how many symbolic links one path is
-// followed through. Deeper than an alternatives chain ever is, and
-// small enough that a link cycle ends in a diagnostic rather than a
-// build that never does.
-const maxProvidesFromLinks = 16
+// followed through. Linux permits forty traversals per lookup. A lower
+// cutoff could skip the executable that actually wins PATH selection;
+// the bound still ends link cycles in a diagnostic rather than a build
+// that never does.
+const maxProvidesFromLinks = 40
 
 // validateProvidesFrom holds providesFrom to its grammar (§9.7).
 //
@@ -649,7 +650,8 @@ func readFileOwners(ctx context.Context, files ImageFiles) (*fileOwners, error) 
 		// To the directory the link really leads to, however many
 		// links that takes, so one substitution is the whole answer. A
 		// link that leads nowhere is no alias for anything.
-		target, reached, err := o.realDirectory(ctx, []string{e.Name})
+		links := 0
+		target, reached, err := o.realDirectory(ctx, []string{e.Name}, &links)
 		if err != nil {
 			return nil, err
 		}
@@ -863,8 +865,13 @@ func (o *fileOwners) canonical(file string) string {
 // records the path that way.
 func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 	current := file
-	for range maxProvidesFromLinks {
-		resolved, reached, err := o.resolveDirectories(ctx, current)
+	// Directory and file links share one budget for this lookup, as
+	// they do when the system resolves a path. Other requested paths
+	// get their own budget rather than sharing fileOwners state.
+	links := 0
+	// The terminal file needs a lookup after the last permitted link.
+	for {
+		resolved, reached, err := o.resolveDirectories(ctx, current, &links)
 		if err != nil {
 			return "", err
 		}
@@ -901,6 +908,9 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 		if entry.Link == "" {
 			return "", ownershipErrorf("%s belongs to no installed package; a file a recipe placed has no package to take a version from, so state its version in provides", current)
 		}
+		if links++; links > maxProvidesFromLinks {
+			return "", ownershipErrorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
+		}
 		// Relative to where the link really is, and left as written:
 		// resolveDirectories walks it a component at a time, which is
 		// the only reading under which sub/../tool means the parent of
@@ -910,7 +920,6 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 			current = path.Dir(resolved) + "/" + current
 		}
 	}
-	return "", ownershipErrorf("%s leads through more than %d symbolic links", file, maxProvidesFromLinks)
 }
 
 // resolveDirectories returns file with every directory on the way to it
@@ -928,16 +937,16 @@ func (o *fileOwners) version(ctx context.Context, file string) (string, error) {
 // a package recorded would mean a directory read per directory in the
 // image, so recorded paths are compared as recorded, through top-level
 // links only.
-func (o *fileOwners) resolveDirectories(ctx context.Context, file string) (resolved string, reached bool, err error) {
+func (o *fileOwners) resolveDirectories(ctx context.Context, file string, links *int) (resolved string, reached bool, err error) {
 	parts := strings.Split(file, "/")
 	// A path that ends in a slash, a "." or a ".." can only name a
 	// directory, so all of it is walked as one: a file with a slash
 	// after it is refused, as the system refuses it, and a directory
 	// is handed back for the caller to say that it is one.
 	if last := parts[len(parts)-1]; last == "" || last == "." || last == ".." {
-		return o.realDirectory(ctx, parts)
+		return o.realDirectory(ctx, parts, links)
 	}
-	dir, reached, err := o.realDirectory(ctx, parts[:len(parts)-1])
+	dir, reached, err := o.realDirectory(ctx, parts[:len(parts)-1], links)
 	if err != nil || !reached {
 		return "", false, err
 	}
@@ -954,10 +963,9 @@ func (o *fileOwners) resolveDirectories(ctx context.Context, file string) (resol
 // Nothing is returned for the path then. Stopping is the point — the
 // components still pending are not a remainder to append, since a ".."
 // among them would be taken from somewhere the walk never got to.
-func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir string, reached bool, err error) {
+func (o *fileOwners) realDirectory(ctx context.Context, parts []string, links *int) (dir string, reached bool, err error) {
 	pending := append([]string(nil), parts...)
 	resolved := "/"
-	links := 0
 	for len(pending) > 0 {
 		part := pending[0]
 		pending = pending[1:]
@@ -977,7 +985,8 @@ func (o *fileOwners) realDirectory(ctx context.Context, parts []string) (dir str
 		case !present:
 			return "", false, nil
 		case entry.Link != "":
-			if links++; links > maxProvidesFromLinks {
+			*links += 1
+			if *links > maxProvidesFromLinks {
 				return "", false, nil
 			}
 			if path.IsAbs(entry.Link) {

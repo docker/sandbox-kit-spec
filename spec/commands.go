@@ -196,9 +196,12 @@ func commandUser(ctx context.Context, files ImageFiles, user string) (commandIde
 	if user == "" {
 		return identity, nil
 	}
-	userName, groupName, explicitGroup := strings.Cut(user, ":")
+	userName, groupName, _ := strings.Cut(user, ":")
+	// An empty group suffix overrides nothing, including supplementary
+	// membership. Docker resolves app: the same way it resolves app.
+	explicitGroup := groupName != ""
 	uid, numericUser := commandID(userName)
-	if userName == "" || (explicitGroup && groupName == "") {
+	if userName == "" {
 		return identity, fmt.Errorf("image user %q is not a user or user:group identity", user)
 	}
 	if explicitGroup && numericUser {
@@ -213,6 +216,10 @@ func commandUser(ctx context.Context, files ImageFiles, user string) (commandIde
 	matched := false
 	login := ""
 	for _, line := range strings.Split(string(passwd), "\n") {
+		// Commented records cannot supply the primary group for a UID.
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 		fields := strings.Split(line, ":")
 		if len(fields) < 4 {
 			continue
@@ -246,6 +253,10 @@ func commandUser(ctx context.Context, files ImageFiles, user string) (commandIde
 		return identity, fmt.Errorf("read /etc/group: %w", err)
 	}
 	for _, line := range strings.Split(string(group), "\n") {
+		// Membership in a commented group grants no execute permission.
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 		fields := strings.Split(line, ":")
 		if len(fields) < 4 {
 			continue
