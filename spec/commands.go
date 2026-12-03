@@ -42,7 +42,7 @@ func ownershipErrorf(format string, args ...any) error {
 	return &ownershipUncertain{message: fmt.Sprintf(format, args...)}
 }
 
-// DiscoverCommandProvides discovers package-owned executable basenames on
+// DiscoverCommandProvides discovers package-owned cmd/<basename> entries on
 // each platform's PATH. The owning package supplies the version, as for
 // providesFrom; this does not establish a separately bundled payload's
 // version or a library ABI. Explicit provides and providesFrom reserve names
@@ -141,7 +141,8 @@ func discoverPlatformCommands(ctx context.Context, platform CommandPlatform, res
 				return nil, nil, err
 			}
 			name := candidate.Name
-			if selected[name] || reserved[NormalizeCapabilityName(name)] || capabilityNameError(name) != nil {
+			command := CmdNamespace + "/" + name
+			if selected[name] || reserved[command] || capabilityNameError(name) != nil {
 				continue
 			}
 			written := strings.TrimRight(directory, "/") + "/" + name
@@ -164,7 +165,7 @@ func discoverPlatformCommands(ctx context.Context, platform CommandPlatform, res
 				warnings = append(warnings, fmt.Sprintf("providesCommands%s: omit %s: %v", onPlatform(platform.Platform), name, err))
 				continue
 			}
-			found[name] = version
+			found[command] = version
 		}
 	}
 	return found, warnings, ctx.Err()

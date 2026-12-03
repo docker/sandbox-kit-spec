@@ -61,12 +61,12 @@ func TestCommandProvidesUsesFinalConfigAndGatewayMetadata(t *testing.T) {
 	builds := []platformBuild{{ref: ref, config: commandConfig(t, "/usr/bin", "1000:1000")}}
 	got, err := commandProvides(t.Context(), true, nil, nil, builds)
 	require.NoError(t, err)
-	require.Equal(t, []string{"python3.14@3.14.10", "python3@3.14.10", "ssh@10.0"}, got.Provides)
+	require.Equal(t, []string{"cmd/python3.14@3.14.10", "cmd/python3@3.14.10", "cmd/ssh@10.0"}, got.Provides)
 
 	builds[0].config = commandConfig(t, "/usr/bin", "2000:2000")
 	got, err = commandProvides(t.Context(), true, nil, nil, builds)
 	require.NoError(t, err)
-	require.Equal(t, []string{"python3.14@3.14.10", "python3@3.14.10"}, got.Provides)
+	require.Equal(t, []string{"cmd/python3.14@3.14.10", "cmd/python3@3.14.10"}, got.Provides)
 
 	builds[0].config = commandConfig(t, "/opt/bin", "1000:1000")
 	got, err = commandProvides(t.Context(), true, nil, nil, builds)
@@ -87,15 +87,15 @@ func TestCommandProvidesKeepsExplicitNamesAndIntersectsPlatforms(t *testing.T) {
 		{platform: arm, ref: debianReference("1:10.0p1-7+deb13u4"), config: commandConfig(t, "/bin", "")},
 		{platform: amd, ref: debianReference("1:10.1p1-1"), config: commandConfig(t, "/bin", "")},
 	}
-	got, err := commandProvides(t.Context(), true, []string{"com.docker.kit/python3@99.0"}, map[string]string{"python3.14": "/usr/bin/python3.14"}, builds)
+	got, err := commandProvides(t.Context(), true, []string{"cmd/python3@99.0"}, map[string]string{"cmd/python3.14": "/usr/bin/python3.14"}, builds)
 	require.NoError(t, err)
 	require.Empty(t, got.Provides, "the authored names win and ssh has no common version")
 	require.NotEmpty(t, got.Warnings)
 
 	builds[1].ref = debianReference("1:10.0p1-7+deb13u4")
-	got, err = commandProvides(t.Context(), true, []string{"com.docker.kit/python3@99.0"}, map[string]string{"python3.14": "/usr/bin/python3.14"}, builds)
+	got, err = commandProvides(t.Context(), true, []string{"cmd/python3@99.0"}, map[string]string{"cmd/python3.14": "/usr/bin/python3.14"}, builds)
 	require.NoError(t, err)
-	require.Equal(t, []string{"ssh@10.0"}, got.Provides)
+	require.Equal(t, []string{"cmd/ssh@10.0"}, got.Provides)
 }
 
 func TestCommandProvidesOptOutDoesNotInspectBuilds(t *testing.T) {
@@ -129,13 +129,13 @@ func TestImageFilesRetainsCommandPermissionFacts(t *testing.T) {
 
 // The same amended YAML is staged in the image and serialized into its
 // annotation. Both must expose the discovered entries and omit authored
-// discovery instructions so existing descriptor readers can consume them.
+// discovery instructions. Readers need cmd/ namespace support to consume them.
 func TestCommandProvidesPublishesOrdinaryEntries(t *testing.T) {
 	raw := []byte(`schemaVersion: "3"
 kind: workload
 version: "2.0.0"
 # Keep the agent's independently installed release authoritative.
-provides: ["ssh@99.0"]
+provides: ["cmd/ssh@99.0"]
 providesCommands: true
 providesFrom: {python: /usr/bin/python3}
 `)
@@ -162,6 +162,6 @@ providesFrom: {python: /usr/bin/python3}
 		require.NoError(t, err)
 		_, err = spec.ValidatePublished(body, decoded)
 		require.NoError(t, err)
-		require.Equal(t, []string{"ssh@99.0", "python@3.14.10", "python3.14@3.14.10", "python3@3.14.10"}, decoded.Provides)
+		require.Equal(t, []string{"cmd/ssh@99.0", "python@3.14.10", "cmd/python3.14@3.14.10", "cmd/python3@3.14.10"}, decoded.Provides)
 	}
 }

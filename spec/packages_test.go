@@ -359,6 +359,7 @@ func TestIsDerivedProvide(t *testing.T) {
 	require.True(t, IsDerivedProvide("apk/musl"))
 	require.False(t, IsDerivedProvide("com.docker.kit/bash"),
 		"an authored claim is not evidence read off a filesystem")
+	require.False(t, IsDerivedProvide("cmd/bash"), "command provides may be authored explicitly")
 	require.False(t, IsDerivedProvide("deb"))
 	require.False(t, IsDerivedProvide("com.example.deb/bash"))
 }

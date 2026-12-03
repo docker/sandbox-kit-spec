@@ -61,8 +61,13 @@ const (
 	ApkNamespace = "apk"
 )
 
-// IsDerivedProvide reports whether a normalized capability name is one
-// publishing derived from image content rather than one an author wrote.
+// CmdNamespace names executable availability independently of the broader
+// contracts in the default namespace. Authors may state cmd/ provides too;
+// unlike package inventory, command claims are not exclusively derived.
+const CmdNamespace = "cmd"
+
+// IsDerivedProvide reports whether a normalized capability name is package
+// inventory that publishing derives rather than one an author may write.
 //
 // Three callers need the distinction, all of them because a derived entry
 // is evidence and an authored one is a claim: the version annotation must
@@ -100,6 +105,7 @@ func DisplayCapabilityName(name string) string {
 var reservedNamespaces = map[string]bool{
 	DebNamespace: true,
 	ApkNamespace: true,
+	CmdNamespace: true,
 }
 
 // validCapabilityName accepts a bare name or a namespace-qualified one.

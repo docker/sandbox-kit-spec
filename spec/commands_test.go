@@ -66,9 +66,9 @@ func TestDiscoverCommandProvidesDebian(t *testing.T) {
 	image.fakeImage[DpkgInfoDir+"/bash.list"] += "/usr/bin/noexec\n"
 	image.metadata["/usr/bin/noexec"] = ImageEntry{Mode: 0644}
 	image.fakeImage["/usr/bin/UPPER"] = "elf"
-	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), []string{"com.docker.kit/bash"})
+	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), []string{"cmd/bash"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"awk@1.3.4", "mawk@1.3.4", "python3.14@3.14.10", "python3@3.14.10"}, got.Provides)
+	require.Equal(t, []string{"cmd/awk@1.3.4", "cmd/mawk@1.3.4", "cmd/python3.14@3.14.10", "cmd/python3@3.14.10"}, got.Provides)
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit ssh")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit claude")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit pre")
@@ -83,8 +83,25 @@ func TestDiscoverCommandProvidesApk(t *testing.T) {
 	}}
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"busybox@1.37.0", "python3.12@3.12.12", "python3@3.12.12", "sh@1.37.0", "tar@1.37.0"}, got.Provides)
+	require.Equal(t, []string{"cmd/busybox@1.37.0", "cmd/python3.12@3.12.12", "cmd/python3@3.12.12", "cmd/sh@1.37.0", "cmd/tar@1.37.0"}, got.Provides)
 	require.Empty(t, got.Warnings)
+}
+
+func TestDiscoverCommandProvidesSeparatesSemanticNames(t *testing.T) {
+	image := commandDebian()
+	image.fakeImage[DpkgStatusPath] += "\nPackage: openssl\nStatus: install ok installed\nVersion: 3.5.7-1\n"
+	image.fakeImage[DpkgInfoDir+"/openssl.list"] = "/usr/bin/openssl\n"
+	image.fakeImage["/usr/bin/openssl"] = "elf"
+
+	got, err := DiscoverCommandProvides(t.Context(), commandPlatforms(image), []string{"openssl", "com.docker.kit/bash"})
+	require.NoError(t, err)
+	require.Contains(t, got.Provides, "cmd/openssl@3.5.7", "the shared-runtime contract does not reserve the command name")
+	require.Contains(t, got.Provides, "cmd/bash@5.2.37")
+
+	got, err = DiscoverCommandProvides(t.Context(), commandPlatforms(image), []string{"openssl", "cmd/openssl"})
+	require.NoError(t, err)
+	require.NotContains(t, got.Provides, "cmd/openssl@3.5.7", "an explicit command declaration retains its chosen version")
+	require.Contains(t, got.Provides, "cmd/bash@5.2.37")
 }
 
 func TestDiscoverCommandProvidesPermissions(t *testing.T) {
@@ -116,7 +133,7 @@ func TestDiscoverCommandProvidesPermissions(t *testing.T) {
 			platforms[0].User = tc.user
 			got, err := DiscoverCommandProvides(context.Background(), platforms, nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.available, slices.Contains(got.Provides, "ssh@10.0"))
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"))
 		})
 	}
 }
@@ -155,7 +172,7 @@ func TestDiscoverCommandProvidesPathSearch(t *testing.T) {
 			platforms[0].User = tc.user
 			got, err := DiscoverCommandProvides(context.Background(), platforms, nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.available, slices.Contains(got.Provides, "ssh@10.0"), "%v", got)
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"), "%v", got)
 		})
 	}
 }
@@ -166,12 +183,12 @@ func TestDiscoverCommandProvidesAcrossPlatforms(t *testing.T) {
 	delete(amd.fakeImage, "/usr/bin/bash")
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(arm, amd), nil)
 	require.NoError(t, err)
-	require.NotContains(t, got.Provides, "ssh@10.0")
-	require.NotContains(t, got.Provides, "ssh@10.1")
-	require.NotContains(t, got.Provides, "bash@5.2.37")
-	require.Contains(t, got.Provides, "awk@1.3.4")
-	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit ssh because")
-	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit bash because")
+	require.NotContains(t, got.Provides, "cmd/ssh@10.0")
+	require.NotContains(t, got.Provides, "cmd/ssh@10.1")
+	require.NotContains(t, got.Provides, "cmd/bash@5.2.37")
+	require.Contains(t, got.Provides, "cmd/awk@1.3.4")
+	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit cmd/ssh because")
+	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit cmd/bash because")
 }
 
 func TestDiscoverCommandProvidesUncertainOwners(t *testing.T) {
@@ -181,7 +198,7 @@ func TestDiscoverCommandProvidesUncertainOwners(t *testing.T) {
 	image.fakeImage["/usr/bin/gone"] = "elf"
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), nil)
 	require.NoError(t, err)
-	require.NotContains(t, got.Provides, "ssh@10.0")
+	require.NotContains(t, got.Provides, "cmd/ssh@10.0")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "listed by deb/libfoo and deb/openssh-client")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit gone")
 }

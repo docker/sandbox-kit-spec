@@ -1458,6 +1458,27 @@ func TestCapabilityNamespaces(t *testing.T) {
 	require.ErrorContains(t, err, "invalid capability name")
 }
 
+func TestCommandNamespace(t *testing.T) {
+	command, err := ParseProvide("cmd/openssl@3.5.7")
+	require.NoError(t, err)
+	require.Equal(t, "cmd/openssl", command.Name)
+	require.Equal(t, "cmd/openssl", DisplayCapabilityName(command.Name))
+
+	needsCommand, err := ParseRequire("cmd/openssl >= 3")
+	require.NoError(t, err)
+	require.True(t, Satisfies(command, needsCommand))
+	needsRuntime, err := ParseRequire("openssl >= 3")
+	require.NoError(t, err)
+	require.False(t, Satisfies(command, needsRuntime))
+	runtime, err := ParseProvide("openssl@3.5.7")
+	require.NoError(t, err)
+	require.False(t, Satisfies(runtime, needsCommand))
+
+	d := &Descriptor{SchemaVersion: SchemaVersion, Kind: KindMixin, Provides: []string{"cmd/openssl@3.5.7"}}
+	_, err = Validate(d)
+	require.NoError(t, err, "mixins may advertise the commands they install")
+}
+
 func TestVersions(t *testing.T) {
 	require.Equal(t, -1, CompareVersions("2.9.0", "2.98.0"))
 	require.Equal(t, 1, CompareVersions("13", "2"))

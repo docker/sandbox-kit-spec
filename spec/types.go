@@ -180,10 +180,11 @@ type Descriptor struct {
 	ProvidesFrom map[string]string `json:"providesFrom,omitempty" yaml:"providesFrom,omitempty"`
 
 	// ProvidesCommands opts a workload into package-backed discovery of
-	// executable commands in its final image PATH (§9.8). A pointer keeps
-	// an explicitly false instruction distinct from an absent field for
-	// kind and publication validation. Publishing removes this instruction
-	// and emits ordinary Provides, leaving runtime readers unchanged.
+	// cmd/<basename> entries from its final image PATH (§9.8). A pointer
+	// keeps an explicitly false instruction distinct from an absent field
+	// for kind and publication validation. Publishing removes this instruction
+	// and emits ordinary Provides. Readers need cmd/ namespace support;
+	// discovery adds no resolver behavior.
 	ProvidesCommands *bool `json:"providesCommands,omitempty" yaml:"providesCommands,omitempty"`
 
 	// Requires lists capabilities that must be satisfied by the resolved
