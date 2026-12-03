@@ -421,6 +421,31 @@ Invalid inputs alone cannot prevent host application launches. Each
 helper first receives valid single HTTP and HTTPS URLs and must succeed,
 so an always-rejecting helper cannot pass the rejection probe.
 
+### Display
+
+The workload image leaves `XDG_SESSION_TYPE` unset. When the runtime
+accepts a display request from the accompanying mixin, the suite checks
+the recorded selection and the effective display service grant. It reads
+the session type captured by the workload entrypoint and compares it
+with the value in a later exec. Both must identify the same graphical
+session type. Blank values, `tty`, and `unspecified` fail the check. The
+runtime chooses the graphical session type and any other environment its
+applications need.
+
+A refusal naming display skips the granted-session check. The suite also
+forces refusal of a required request and checks its diagnostic. For an
+unavailable optional request it checks the recorded skip and absence of
+a display service grant. Without a request or an independent grant, it
+checks that the runtime records no display selection or service grant.
+
+The adapter cannot observe a window presented to the user in the granted
+display, verify the additional environment needed to present it, or
+detect ungranted access to that display. A session type alone cannot
+establish any of those properties. The adapter also cannot observe
+clipboard or drag-and-drop transfers through the display, authorization
+of an initial or widened grant, or whether a refused workload started.
+The suite records waivers for those duties.
+
 ### Host clipboard isolation
 
 An adapter claiming `com.docker.sandbox/clipboard@1` **MUST** accept

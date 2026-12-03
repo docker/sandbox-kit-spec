@@ -486,6 +486,13 @@ into the Kit. Only HTTP/HTTPS navigation is granted, on the provider
 host rather than the CLI client. Browser traffic is not sandbox egress.
 Use `optional: true` if printing the URL is a sufficient fallback.
 
+### display@1
+
+If the application needs to show windows to the user, declare
+`com.docker.sandbox/display@1` without `config`. The runtime provides
+the display when access is granted. Set `optional: true` if the
+application also works headless.
+
 ### clipboard@1
 
 For host clipboard access, request `com.docker.sandbox/clipboard@1`.
