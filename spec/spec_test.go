@@ -1459,12 +1459,12 @@ func TestCapabilityNamespaces(t *testing.T) {
 }
 
 func TestCommandNamespace(t *testing.T) {
-	command, err := ParseProvide("cmd/openssl@3.5.7")
+	command, err := ParseProvide("com.docker.kit.cmd/openssl@3.5.7")
 	require.NoError(t, err)
-	require.Equal(t, "cmd/openssl", command.Name)
-	require.Equal(t, "cmd/openssl", DisplayCapabilityName(command.Name))
+	require.Equal(t, "com.docker.kit.cmd/openssl", command.Name)
+	require.Equal(t, "com.docker.kit.cmd/openssl", DisplayCapabilityName(command.Name))
 
-	needsCommand, err := ParseRequire("cmd/openssl >= 3")
+	needsCommand, err := ParseRequire("com.docker.kit.cmd/openssl >= 3")
 	require.NoError(t, err)
 	require.True(t, Satisfies(command, needsCommand))
 	needsRuntime, err := ParseRequire("openssl >= 3")
@@ -1474,9 +1474,17 @@ func TestCommandNamespace(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, Satisfies(runtime, needsCommand))
 
-	d := &Descriptor{SchemaVersion: SchemaVersion, Kind: KindMixin, Provides: []string{"cmd/openssl@3.5.7"}}
+	d := &Descriptor{SchemaVersion: SchemaVersion, Kind: KindMixin, Provides: []string{"com.docker.kit.cmd/openssl@3.5.7"}}
 	_, err = Validate(d)
 	require.NoError(t, err, "mixins may advertise the commands they install")
+
+	// The short draft spelling would require consumers to learn a new
+	// single-label namespace. Keep published commands in the reverse-DNS
+	// grammar that existing readers already understand.
+	_, err = ParseProvide("cmd/openssl@3.5.7")
+	require.ErrorContains(t, err, "single label")
+	_, err = ParseRequire("cmd/openssl >= 3")
+	require.ErrorContains(t, err, "single label")
 }
 
 func TestVersions(t *testing.T) {

@@ -42,9 +42,9 @@ func ownershipErrorf(format string, args ...any) error {
 	return &ownershipUncertain{message: fmt.Sprintf(format, args...)}
 }
 
-// DiscoverCommandProvides discovers package-owned cmd/<basename> entries on
-// each platform's PATH. The owning package supplies the version, as for
-// providesFrom; this does not establish a separately bundled payload's
+// DiscoverCommandProvides discovers package-owned com.docker.kit.cmd/<basename>
+// entries on each platform's PATH. The owning package supplies the version,
+// as for providesFrom; this does not establish a separately bundled payload's
 // version or a library ABI. Explicit provides and providesFrom reserve names
 // through reservedNames and always retain their authored meaning.
 func DiscoverCommandProvides(ctx context.Context, platforms []CommandPlatform, reservedNames []string) (CommandDiscovery, error) {

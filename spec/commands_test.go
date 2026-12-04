@@ -67,9 +67,9 @@ func TestDiscoverCommandProvidesDebian(t *testing.T) {
 	image.fakeImage[DpkgInfoDir+"/bash.list"] += "/usr/bin/noexec\n"
 	image.metadata["/usr/bin/noexec"] = ImageEntry{Mode: 0644}
 	image.fakeImage["/usr/bin/UPPER"] = "elf"
-	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), []string{"cmd/bash"})
+	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), []string{"com.docker.kit.cmd/bash"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"cmd/awk@1.3.4", "cmd/mawk@1.3.4", "cmd/python3.14@3.14.10", "cmd/python3@3.14.10"}, got.Provides)
+	require.Equal(t, []string{"com.docker.kit.cmd/awk@1.3.4", "com.docker.kit.cmd/mawk@1.3.4", "com.docker.kit.cmd/python3.14@3.14.10", "com.docker.kit.cmd/python3@3.14.10"}, got.Provides)
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit ssh")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit claude")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit pre")
@@ -84,7 +84,7 @@ func TestDiscoverCommandProvidesApk(t *testing.T) {
 	}}
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"cmd/busybox@1.37.0", "cmd/python3.12@3.12.12", "cmd/python3@3.12.12", "cmd/sh@1.37.0", "cmd/tar@1.37.0"}, got.Provides)
+	require.Equal(t, []string{"com.docker.kit.cmd/busybox@1.37.0", "com.docker.kit.cmd/python3.12@3.12.12", "com.docker.kit.cmd/python3@3.12.12", "com.docker.kit.cmd/sh@1.37.0", "com.docker.kit.cmd/tar@1.37.0"}, got.Provides)
 	require.Empty(t, got.Warnings)
 }
 
@@ -96,13 +96,13 @@ func TestDiscoverCommandProvidesSeparatesSemanticNames(t *testing.T) {
 
 	got, err := DiscoverCommandProvides(t.Context(), commandPlatforms(image), []string{"openssl", "com.docker.kit/bash"})
 	require.NoError(t, err)
-	require.Contains(t, got.Provides, "cmd/openssl@3.5.7", "the shared-runtime contract does not reserve the command name")
-	require.Contains(t, got.Provides, "cmd/bash@5.2.37")
+	require.Contains(t, got.Provides, "com.docker.kit.cmd/openssl@3.5.7", "the shared-runtime contract does not reserve the command name")
+	require.Contains(t, got.Provides, "com.docker.kit.cmd/bash@5.2.37")
 
-	got, err = DiscoverCommandProvides(t.Context(), commandPlatforms(image), []string{"openssl", "cmd/openssl"})
+	got, err = DiscoverCommandProvides(t.Context(), commandPlatforms(image), []string{"openssl", "com.docker.kit.cmd/openssl"})
 	require.NoError(t, err)
-	require.NotContains(t, got.Provides, "cmd/openssl@3.5.7", "an explicit command declaration retains its chosen version")
-	require.Contains(t, got.Provides, "cmd/bash@5.2.37")
+	require.NotContains(t, got.Provides, "com.docker.kit.cmd/openssl@3.5.7", "an explicit command declaration retains its chosen version")
+	require.Contains(t, got.Provides, "com.docker.kit.cmd/bash@5.2.37")
 }
 
 func TestDiscoverCommandProvidesPermissions(t *testing.T) {
@@ -134,7 +134,7 @@ func TestDiscoverCommandProvidesPermissions(t *testing.T) {
 			platforms[0].User = tc.user
 			got, err := DiscoverCommandProvides(context.Background(), platforms, nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"))
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "com.docker.kit.cmd/ssh@10.0"))
 		})
 	}
 }
@@ -150,12 +150,12 @@ func TestDiscoverCommandProvidesEmptyGroupSuffix(t *testing.T) {
 			platforms[0].User = user
 			got, err := DiscoverCommandProvides(t.Context(), platforms, nil)
 			require.NoError(t, err)
-			require.Contains(t, got.Provides, "cmd/ssh@10.0", "an empty suffix retains supplementary membership")
+			require.Contains(t, got.Provides, "com.docker.kit.cmd/ssh@10.0", "an empty suffix retains supplementary membership")
 
 			image.metadata["/usr/bin/ssh"] = ImageEntry{Mode: 0010, GID: 3000}
 			got, err = DiscoverCommandProvides(t.Context(), platforms, nil)
 			require.NoError(t, err)
-			require.Contains(t, got.Provides, "cmd/ssh@10.0", "an empty suffix retains the passwd primary group")
+			require.Contains(t, got.Provides, "com.docker.kit.cmd/ssh@10.0", "an empty suffix retains the passwd primary group")
 		})
 	}
 }
@@ -187,7 +187,7 @@ func TestDiscoverCommandProvidesIgnoresCommentedAccounts(t *testing.T) {
 			platforms[0].User = tc.user
 			got, err := DiscoverCommandProvides(t.Context(), platforms, nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"))
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "com.docker.kit.cmd/ssh@10.0"))
 		})
 	}
 }
@@ -228,11 +228,11 @@ func TestDiscoverCommandProvidesSymlinkLookupLimit(t *testing.T) {
 			require.NoError(t, err)
 			var commands []string
 			for _, entry := range got.Provides {
-				if strings.HasPrefix(entry, "cmd/ssh@") {
+				if strings.HasPrefix(entry, "com.docker.kit.cmd/ssh@") {
 					commands = append(commands, entry)
 				}
 			}
-			require.Equal(t, []string{"cmd/ssh@" + tc.version}, commands)
+			require.Equal(t, []string{"com.docker.kit.cmd/ssh@" + tc.version}, commands)
 		})
 	}
 }
@@ -252,7 +252,7 @@ func TestDiscoverCommandProvidesDirectorySymlinkLookupLimit(t *testing.T) {
 			if links > 40 {
 				version = "10.0"
 			}
-			require.Contains(t, got.Provides, "cmd/ssh@"+version)
+			require.Contains(t, got.Provides, "com.docker.kit.cmd/ssh@"+version)
 		})
 	}
 }
@@ -291,7 +291,7 @@ func TestDiscoverCommandProvidesPathSearch(t *testing.T) {
 			platforms[0].User = tc.user
 			got, err := DiscoverCommandProvides(context.Background(), platforms, nil)
 			require.NoError(t, err)
-			require.Equal(t, tc.available, slices.Contains(got.Provides, "cmd/ssh@10.0"), "%v", got)
+			require.Equal(t, tc.available, slices.Contains(got.Provides, "com.docker.kit.cmd/ssh@10.0"), "%v", got)
 		})
 	}
 }
@@ -302,12 +302,12 @@ func TestDiscoverCommandProvidesAcrossPlatforms(t *testing.T) {
 	delete(amd.fakeImage, "/usr/bin/bash")
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(arm, amd), nil)
 	require.NoError(t, err)
-	require.NotContains(t, got.Provides, "cmd/ssh@10.0")
-	require.NotContains(t, got.Provides, "cmd/ssh@10.1")
-	require.NotContains(t, got.Provides, "cmd/bash@5.2.37")
-	require.Contains(t, got.Provides, "cmd/awk@1.3.4")
-	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit cmd/ssh because")
-	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit cmd/bash because")
+	require.NotContains(t, got.Provides, "com.docker.kit.cmd/ssh@10.0")
+	require.NotContains(t, got.Provides, "com.docker.kit.cmd/ssh@10.1")
+	require.NotContains(t, got.Provides, "com.docker.kit.cmd/bash@5.2.37")
+	require.Contains(t, got.Provides, "com.docker.kit.cmd/awk@1.3.4")
+	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit com.docker.kit.cmd/ssh because")
+	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit com.docker.kit.cmd/bash because")
 }
 
 func TestDiscoverCommandProvidesUncertainOwners(t *testing.T) {
@@ -317,7 +317,7 @@ func TestDiscoverCommandProvidesUncertainOwners(t *testing.T) {
 	image.fakeImage["/usr/bin/gone"] = "elf"
 	got, err := DiscoverCommandProvides(context.Background(), commandPlatforms(image), nil)
 	require.NoError(t, err)
-	require.NotContains(t, got.Provides, "cmd/ssh@10.0")
+	require.NotContains(t, got.Provides, "com.docker.kit.cmd/ssh@10.0")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "listed by deb/libfoo and deb/openssh-client")
 	require.Contains(t, strings.Join(got.Warnings, "\n"), "omit gone")
 }

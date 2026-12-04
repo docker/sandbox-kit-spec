@@ -62,9 +62,11 @@ const (
 )
 
 // CmdNamespace names executable availability independently of the broader
-// contracts in the default namespace. Authors may state cmd/ provides too;
-// unlike package inventory, command claims are not exclusively derived.
-const CmdNamespace = "cmd"
+// contracts in the default namespace. Authors may state command provides too;
+// unlike package inventory, command claims are not exclusively derived. The
+// reverse-DNS spelling keeps published entries within the name grammar that
+// released readers already accept.
+const CmdNamespace = "com.docker.kit.cmd"
 
 // IsDerivedProvide reports whether a normalized capability name is package
 // inventory that publishing derives rather than one an author may write.
@@ -105,7 +107,6 @@ func DisplayCapabilityName(name string) string {
 var reservedNamespaces = map[string]bool{
 	DebNamespace: true,
 	ApkNamespace: true,
-	CmdNamespace: true,
 }
 
 // validCapabilityName accepts a bare name or a namespace-qualified one.

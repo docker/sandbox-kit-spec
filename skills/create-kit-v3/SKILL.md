@@ -246,15 +246,16 @@ provide. Name the command and let publishing find the version:
 kind: workload
 providesFrom:
   python: /usr/bin/python3
-  cmd/ssh: /usr/bin/ssh
+  com.docker.kit.cmd/ssh: /usr/bin/ssh
 ```
 
 Publishing looks up the installed package that owns each file and states
-`python@3.14.10`, `cmd/ssh@10.0` in `provides`; the field itself is not
-published (§9.7). It reads dpkg's and apk's file lists, so it is workload-only, and it
-fails the build for a path that is absent, a directory, or owned by no
-package — a binary your recipe downloaded still takes the build-phase
-`version` arg above. Check a path before you list it:
+`python@3.14.10`, `com.docker.kit.cmd/ssh@10.0` in `provides`; the field
+itself is not published (§9.7). It reads dpkg's and apk's file lists, so
+it is workload-only, and it fails the build for a path that is absent,
+a directory, or owned by no package. A binary your recipe downloaded
+still takes the build-phase `version` arg above. Check a path before you
+list it:
 
 ```sh
 docker run --rm <base> sh -c 'grep -lx /usr/bin/python3 /var/lib/dpkg/info/*.list'
@@ -266,9 +267,10 @@ Do not state a name a mixin exists to provide. One name has one provider
 **Opt into command discovery when the workload should provide its PATH.**
 Use `providesCommands: true` on a workload that builds its own content
 (§9.8). Publishing discovers package-owned executable commands on the
-final image's `PATH` as `cmd/<basename>`, using dpkg or apk file ownership
-and package versions. Existing `provides` and `providesFrom` entries
-under the same `cmd/` name take precedence:
+final image's `PATH` as `com.docker.kit.cmd/<basename>`, using dpkg or apk
+file ownership and package versions. Existing `provides` and
+`providesFrom` entries under the same `com.docker.kit.cmd/` name take
+precedence:
 
 ```yaml
 kind: workload
@@ -288,26 +290,28 @@ first executable in `PATH`, so an unowned earlier executable suppresses
 a later package-owned command of the same name. Only name and version
 pairs present on every built platform are emitted. Bare semantic names
 stay distinct: an explicit `openssl` library contract coexists with
-discovered `cmd/openssl`.
+discovered `com.docker.kit.cmd/openssl`.
 
-Use `requires: ["cmd/jq >= 1.7"]` for a command dependency once the
-workload publishes it. A mixin that installs jq can state
-`provides: ["cmd/jq@1.8.2"]`; mixins cannot use discovery or
+Use `requires: ["com.docker.kit.cmd/jq >= 1.7"]` for a command dependency
+once the workload publishes it. A mixin that installs jq can state
+`provides: ["com.docker.kit.cmd/jq@1.8.2"]`; mixins cannot use discovery or
 `providesFrom`. A command name does not promise another implementation's
 options, so check the tool behavior a hook needs on each supported base.
 
 Do not use the field on mixins or sets. Use absolute `PATH` components;
 empty or relative components in a nonempty `PATH` fail discovery. The
 field disappears from the published descriptor. Older frontends reject
-it in authored descriptors. Older readers, including runtimes, reject
-`cmd/` names in published descriptors too. Use matching draft frontend
-and runtime readers before adopting them.
+it in authored descriptors. Published `com.docker.kit.cmd/` names use the
+existing reverse-DNS grammar, so runtime readers need no new namespace
+support. Validate the entire published descriptor with the released
+readers you support before publication.
 
 Inspect the emitted names before adopting this opt-in. Each name has
-one provider, so discovering `cmd/gh` prevents composition with a mixin
-that also provides `cmd/gh`. Keep `providesFrom` for a selected set of
-base commands when that conflict would be unwanted. State the Kit's own `version:` to preserve
-its OCI version annotation when discovery adds several tool versions.
+one provider, so discovering `com.docker.kit.cmd/gh` prevents composition
+with a mixin that also provides `com.docker.kit.cmd/gh`. Keep `providesFrom`
+for a selected set of base commands when that conflict would be unwanted.
+State the Kit's own `version:` to preserve its OCI version annotation when
+discovery adds several tool versions.
 
 **`requires` is a closed-set check**: a name nothing in the composition
 provides makes your kit refuse to compose *anywhere*, which is worse than
@@ -339,8 +343,9 @@ The test is not "what do my hooks run" but **"what must already be present, on
 every base, for this kit to work at all"**. Usually that is nothing.
 
 Where a requirement is real, require the command or explicit contract
-the workload publishes. Prefer `cmd/jq` for an executable dependency,
-or an explicit `openssl` contract for the shared libraries it promises.
+the workload publishes. Prefer `com.docker.kit.cmd/jq` for an executable
+dependency, or an explicit `openssl` contract for the shared libraries it
+promises.
 Use `deb/` or `apk/` only when installed package identity is itself the
 dependency. Publishing derives these package entries from a workload's
 database (§9.6); never author them. On a multi-platform workload both

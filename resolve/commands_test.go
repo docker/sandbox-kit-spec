@@ -67,9 +67,9 @@ func TestResolveDiscoveredCommandsAcrossPackageManagers(t *testing.T) {
 				Root:          spec.ImageEntry{Dir: true, Mode: fs.ModeDir | 0755},
 			}}, nil)
 			require.NoError(t, err)
-			require.Equal(t, []string{"cmd/jq@1.8.2"}, inventory.Provides)
+			require.Equal(t, []string{"com.docker.kit.cmd/jq@1.8.2"}, inventory.Provides)
 			workload := unit("reg.io/base:1", spec.KindWorkload, provides(inventory.Provides...))
-			consumer := unit("reg.io/tool:1", spec.KindMixin, requires("cmd/jq >= 1.7"))
+			consumer := unit("reg.io/tool:1", spec.KindMixin, requires("com.docker.kit.cmd/jq >= 1.7"))
 			_, err = Resolve([]*Unit{consumer, workload})
 			require.NoError(t, err)
 
@@ -77,9 +77,9 @@ func TestResolveDiscoveredCommandsAcrossPackageManagers(t *testing.T) {
 			_, err = Resolve([]*Unit{consumer, workload})
 			require.ErrorContains(t, err, "nothing in the set provides it")
 
-			duplicate := unit("reg.io/jq-mixin:1", spec.KindMixin, provides("cmd/jq@1.8.2"))
+			duplicate := unit("reg.io/jq-mixin:1", spec.KindMixin, provides("com.docker.kit.cmd/jq@1.8.2"))
 			_, err = Resolve([]*Unit{duplicate, workload})
-			require.ErrorContains(t, err, `capability "cmd/jq" is provided by more than one kit`)
+			require.ErrorContains(t, err, `capability "com.docker.kit.cmd/jq" is provided by more than one kit`)
 		})
 	}
 }

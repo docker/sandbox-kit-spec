@@ -14,7 +14,8 @@ version: "1.0.0"
 
 # No authored provides. This kit installs nothing of its own. Its content
 # is the template image, so publishing reads installed deb/<package>
-# versions (§9.6) and cmd/<basename> commands from the final PATH (§9.8).
+# versions (§9.6) and com.docker.kit.cmd/<basename> commands from the final
+# PATH (§9.8).
 #
 # Thirteen tool names used to be listed here, and none of them had a
 # version to give. An unversioned provide takes the descriptor's own

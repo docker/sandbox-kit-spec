@@ -12,7 +12,8 @@ kind: workload
 
 # Discovered tool versions vary independently of the Claude release.
 # Keep the kit release explicit instead of inferring it from provides.
-# Commands use cmd/ names so the bare claude contract stays independent.
+# Commands use com.docker.kit.cmd/ names so the bare claude contract
+# stays independent.
 version: "${{ kit.args.version }}"
 providesCommands: true
 
