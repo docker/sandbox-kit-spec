@@ -100,18 +100,18 @@ func one(f ImageFiles) []PlatformFiles {
 
 func TestProvidesFromPaths(t *testing.T) {
 	got, err := ProvidesFromPaths(context.Background(), map[string]string{
-		"python":            "/usr/bin/python3",
-		"cmd/python3":       "/usr/bin/python3",
-		"ssh":               "/usr/bin/ssh",
-		"awk":               "/usr/bin/awk",
-		"bash":              "/usr/bin/bash",
-		"com.example/shell": "/bin/bash",
+		"python":                     "/usr/bin/python3",
+		"com.docker.kit.cmd/python3": "/usr/bin/python3",
+		"ssh":                        "/usr/bin/ssh",
+		"awk":                        "/usr/bin/awk",
+		"bash":                       "/usr/bin/bash",
+		"com.example/shell":          "/bin/bash",
 	}, one(debianImage()))
 	require.NoError(t, err)
 	require.Equal(t, []string{
 		"awk@1.3.4",
 		"bash@5.2.37",
-		"cmd/python3@3.14.10",
+		"com.docker.kit.cmd/python3@3.14.10",
 		"com.example/shell@5.2.37",
 		"python@3.14.10",
 		"ssh@10.0",
@@ -270,8 +270,8 @@ func TestValidateProvidesFrom(t *testing.T) {
 		return &Descriptor{SchemaVersion: "3", Kind: KindWorkload, Build: "FROM scratch\n"}
 	}
 	ok := base()
-	ok.Provides = []string{"claude@1.0.0", "cmd/claude@1.0.0"}
-	ok.ProvidesFrom = map[string]string{"python": "/usr/bin/python3", "cmd/python3": "/usr/bin/python3", "com.example/tool": "/opt/tool/bin/tool"}
+	ok.Provides = []string{"claude@1.0.0", "com.docker.kit.cmd/claude@1.0.0"}
+	ok.ProvidesFrom = map[string]string{"python": "/usr/bin/python3", "com.docker.kit.cmd/python3": "/usr/bin/python3", "com.example/tool": "/opt/tool/bin/tool"}
 	_, err := Validate(ok)
 	require.NoError(t, err)
 

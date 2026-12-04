@@ -199,13 +199,15 @@ A `deb/` name is the distribution's, so it is only as stable as the package:
 `deb/python-3.14` is gone when the base moves to 3.15, and no Alpine workload
 provides it. Where the workload states a tool under a name of its own with
 `providesFrom` (§9.7) — `python`, `node`, `docker-engine` — require that name
-instead. For executable dependencies use `cmd/<basename>` from explicit
-`provides`, `providesFrom`, or opt-in command discovery (§9.8). For example,
-`cmd/jq` works across Debian, Alpine and Wolfi providers. Keep `deb/` for a
-dependency on an installed Debian package itself. A bare library contract
-such as `openssl` stays explicit; `cmd/openssl` only names the executable.
-Older runtimes reject `cmd/`, so upgrade readers and publish providers
-before migrating consumers.
+instead. For executable dependencies use `com.docker.kit.cmd/<basename>`
+from explicit `provides`, `providesFrom`, or opt-in command discovery
+(§9.8). For example, `com.docker.kit.cmd/jq` works across Debian, Alpine
+and Wolfi providers. Keep `deb/` for a dependency on an installed Debian
+package itself. A bare library contract such as `openssl` stays explicit;
+`com.docker.kit.cmd/openssl` only names the executable. These command names
+use the existing reverse-DNS grammar in runtime readers. Publish providers
+before migrating consumers, and validate the full published descriptors
+with released readers.
 
 **On a multi-platform workload the set is an intersection, not a union.** §9.6
 states an entry only where every published platform agrees on the normalized
@@ -227,7 +229,7 @@ therefore the same as inventing a name, rather than a partial-coverage
 problem you can ship around.
 
 ```yaml
-requires: ["claude", "cmd/jq >= 1.7", "openssl >= 3.5"]
+requires: ["claude", "com.docker.kit.cmd/jq >= 1.7", "openssl >= 3.5"]
 ```
 
 Three things to keep straight:
@@ -247,8 +249,9 @@ Three things to keep straight:
 - **An unprovidable name is worse than silence.** `requires` is a closed-set
   check (§5.3): a name nothing in the set provides makes the kit refuse to
   compose anywhere, rather than only on the bases that actually lack it. That is
-  why requiring `cmd/dockerd` needs a provider that publishes it; a package
-  provide such as `deb/docker-ce` does not match that command name.
+  why requiring `com.docker.kit.cmd/dockerd` needs a provider that publishes
+  it; a package provide such as `deb/docker-ce` does not match that command
+  name.
 - **Do not transcribe a hook's command list into `requires`.** It is the most
   tempting wrong move in a migration, because v2 hooks are right there in front
   of you. Two rules settle nearly every case: the §12 floor — `bash`, `sh`,

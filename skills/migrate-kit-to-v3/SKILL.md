@@ -143,19 +143,24 @@ five cases where a hook is still correct, are in
 [FIELD-MAPPING.md](FIELD-MAPPING.md#lifecycle1).
 
 When replacing distribution-specific tool dependencies, name the runtime
-command a mixin actually uses under `cmd/`. A workload can state selected names
-through `providesFrom`, or opt into package-owned command discovery with
-`providesCommands: true`. Read
+command a mixin actually uses under `com.docker.kit.cmd/`. A workload can
+state selected names through `providesFrom`, or opt into package-owned
+command discovery with `providesCommands: true`. Read
 [the command discovery guidance](../create-kit-v3/SKILL.md) before opting
 in. Verify the emitted names and versions on every platform before
-changing consumers' `requires`, for example `cmd/jq >= 1.7`. Discovery uses
-`cmd/<basename>` names and
-package versions, so retain explicit semantic aliases and library
-contracts. Keep downloaded agents in explicit `provides` and state the
-Kit's own `version:`. The opt-in is workload-only and disappears from
+changing consumers' `requires`, for example
+`com.docker.kit.cmd/jq >= 1.7`. Discovery uses
+`com.docker.kit.cmd/<basename>` names and package versions, so retain
+explicit semantic aliases and library contracts. Keep downloaded agents
+in explicit `provides` and state the Kit's own `version:`. The opt-in is
+workload-only and disappears from
 published descriptors; do not copy it to the mixin variant. A mixin that
-installs the command can declare its `cmd/` provide explicitly. Upgrade
-runtime readers before adopting this new namespace in published Kits.
+installs the command can declare its `com.docker.kit.cmd/` provide
+explicitly. Published names use the existing reverse-DNS grammar, so the
+namespace needs no runtime reader upgrade. Validate the whole published
+descriptor with released readers before publication. Replace the earlier
+untagged `cmd/` draft spelling in authored entries and rebuild those
+artifacts.
 
 ### 3. Add the `-mixin` variant
 

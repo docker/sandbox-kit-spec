@@ -64,7 +64,7 @@ different one.
 | `task validate` | `gofmt -l`, `go vet` in both modules, and the library module graph guard | Every Go change. Seconds |
 | `task lint` | `golangci-lint` and `markdownlint` with the repo configs (`lint:go`, `lint:md`) | Every change. `lint:md` needs Docker; it runs a digest-pinned image over every `**/*.md` |
 | `task test:unit` | Both modules' Go tests except the sandbox conformance suite. Includes decoding and validating every descriptor under `examples/` and the schema-to-spec pins | Every change. Under a minute |
-| `task test:consumer` | Builds the containerd 2.3 client with public assemble/fetch APIs and checks its selected versions | Every module dependency or layout change; CI runs it |
+| `task test:consumer` | Checks the containerd 2.3 consumer and published commands with released readers | Every dependency, layout, or published descriptor change; CI runs it |
 | `task test:tck` | The sandbox conformance suite against the fake adapter, including every fake-adapter mutation | Any change under `tck/`, `docs/spec/`, or to a capability page. Minutes |
 | `task test` | `test:unit` and `test:tck` together, across both modules, plus the containerd consumer check. It does not run `validate` or `lint`; those are separate | Before opening a pull request, alongside `validate` and `lint` |
 | `task kit:dev KIT=hello` | Builds the frontend from the current source under a unique tag and builds one example Kit against it | Any change under `cmd/frontend/`. Needs Docker with buildx |

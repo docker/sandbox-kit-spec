@@ -23,7 +23,7 @@ everything; the three you need for a change are:
 ```sh
 task validate   # gofmt + go vet in both modules, library dependency guard
 task lint       # golangci-lint + markdownlint, the same configs CI uses
-task test       # both modules and the containerd 2.3 consumer check
+task test       # both modules and the consumer compatibility checks
 ```
 
 CI runs these on every pull request, so a clean local run is the same
@@ -54,6 +54,10 @@ to copy frontend requirements into the library.
 public assemble/fetch APIs in a temporary consumer module, checks that
 containerd and its API keep their selected versions, and exercises
 assembly and metadata publication without a containerd daemon.
+It also publishes command provides with the current library and checks
+that released m.13 and m.14 readers decode, validate, and resolve the
+resulting YAML and JSON. These readers use isolated modules so a local
+replacement cannot hide an incompatible name or a build-only field.
 
 To exercise a change to the BuildKit frontend, build it under a throwaway
 tag and point an example at it — BuildKit caches frontend resolution per

@@ -181,9 +181,10 @@ tasks:
       - sh scripts/check-library-deps.sh
 
   test:consumer:
-    desc: Test assemble and fetch from a consumer pinned to containerd 2.3
+    desc: Test consumer dependencies and published commands with released readers
     cmds:
       - sh scripts/test-library-consumer.sh
+      - sh scripts/test-command-reader-compat.sh
 
   tck:kit:
     desc: >-
