@@ -74,9 +74,10 @@ in-memory settings, so stopping and resuming the sandbox does not apply
 this change. The source helper above restarts only the current user's
 exact gateway process. It keeps the token, database, workspace, listener
 port, and exposure, but interrupts active agent turns. It uses the current
-exec environment with `BASH_ENV` loaded. No image rebuild is needed for
-this helper. It supports the example's default state and metadata paths.
-Expect `Gateway restarted and healthy.` before reconnecting.
+exec environment after the calling Bash loads `BASH_ENV`, then restores
+the saved workspace for the gateway. No image rebuild is needed for this
+helper. It supports the example's default state and metadata paths.
+Expect `Gateway restarted and listening.` before reconnecting.
 
 Use the assigned host's HTTPS origin, without `/ahp`. The external WSS
 connection uses port 443 by default; cloud ingress forwards it to sandbox

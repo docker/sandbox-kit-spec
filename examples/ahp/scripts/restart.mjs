@@ -1,6 +1,6 @@
 // Restart only this user's exact installed AHP process so saved origins load without a cloud suspend/resume.
 // Run with /opt/ahp/bin/node after Bash has loaded the sandbox's BASH_ENV.
-import { accessSync, closeSync, constants, openSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,7 +22,7 @@ async function main() {
   }
   const executable = '/opt/ahp/bin/node';
   const gateway = '/opt/ahp/node_modules/ahp-acp-gateway/dist/src/cli.js';
-  for (const path of [executable, '/bin/bash', '/usr/local/bin/ahp-gateway']) accessSync(path, constants.X_OK);
+  for (const path of [executable, '/usr/local/bin/ahp-gateway']) accessSync(path, constants.X_OK);
   accessSync(gateway, constants.R_OK);
   accessSync('/usr/share/sandbox/kit', constants.R_OK);
   if (readFileSync(join(state, 'token'), 'utf8').trim() !== config.auth?.token) {
@@ -38,7 +38,7 @@ async function main() {
   if (pids.length !== 1) throw new Error('Expected exactly one matching AHP gateway; nothing stopped');
   const logPath = join(state, `restart-${Date.now()}-${process.pid}.log`);
   // Allocate the replacement's private output before stopping a healthy process.
-  const log = openSync(logPath, 'wx', 0o600);
+  const log = openSync(logPath, 'wx+', 0o600);
   let child;
   try {
     process.kill(Number(pids[0]), 'SIGTERM');
@@ -47,29 +47,36 @@ async function main() {
       if (Date.now() >= stoppedBy) throw new Error('Gateway did not stop gracefully; no replacement started');
       await delay(50);
     }
-    child = spawn('/bin/bash', ['--norc', '-c', 'exec ahp-gateway serve "$@"', 'ahp-gateway',
+    // The calling Bash already loaded BASH_ENV. A second shell could replace
+    // the saved workspace before the launcher consumes this explicit value.
+    child = spawn('/usr/local/bin/ahp-gateway', ['serve',
       '--state-dir', state, '--port', String(listener.port), '--exposure', listener.host === '127.0.0.1' ? 'loopback' : 'tls-proxy'], {
       cwd: workspace, env: { ...process.env, WORKSPACE_DIR: workspace }, detached: true, stdio: ['ignore', log, log],
     });
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
-  } finally { closeSync(log); }
-  const readyBy = Date.now() + 10000;
-  while (Date.now() < readyBy) {
-    if (child.exitCode !== null) throw new Error(`Gateway exited; inspect ${logPath}`);
-    try {
+    const readyBy = Date.now() + 10000;
+    const buffer = Buffer.alloc(16 * 1024);
+    let position = 0;
+    let previous = '';
+    while (Date.now() < readyBy) {
+      if (child.exitCode !== null) throw new Error(`Gateway exited; inspect ${logPath}`);
       // Require this replacement's startup message, not another port owner's health response.
-      if (readFileSync(logPath, 'utf8').includes('AHP-ACP Gateway listening on ')) {
-        const response = await fetch(`http://127.0.0.1:${listener.port}/healthz`, { signal: AbortSignal.timeout(500) });
-        if (response.ok && (await response.json()).ok === true) {
-          console.log('Gateway restarted and healthy.');
-          return;
-        }
+      // The pinned CLI emits it only after listen succeeds. Keep the original
+      // descriptor and use positioned reads so neither path replacement nor
+      // reading the log can change where the child writes its next output.
+      const length = readSync(log, buffer, 0, buffer.length, position);
+      position += length;
+      const output = previous + buffer.toString('utf8', 0, length);
+      if (output.includes('AHP-ACP Gateway listening on ')) {
+        console.log('Gateway restarted and listening.');
+        return;
       }
-    } catch {}
-    await delay(100);
-  }
-  throw new Error(`Gateway did not become healthy; inspect ${logPath}`);
+      previous = output.slice(-64);
+      await delay(100);
+    }
+    throw new Error(`Gateway did not start listening; inspect ${logPath}`);
+  } finally { closeSync(log); }
 }
 
 main().catch(error => { console.error(`AHP restart: ${error.message}`); process.exitCode = 1; });

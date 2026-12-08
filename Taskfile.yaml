@@ -131,7 +131,9 @@ tasks:
       - docker buildx build --builder {{.AHP_TEST_BUILDER}} --target test --load -t ahp-kit-test:local -f examples/ahp/ahp.dockerfile examples/ahp
       # Test state survives gateway child restarts within this container. A
       # bounded tmpfs keeps fixtures independent of the daemon disk cache.
-      - docker run --rm --network none --tmpfs /tmp:rw,size=64m,mode=1777 ahp-kit-test:local
+      # Recovery discovers the default metadata path, which stays writable
+      # only for this disposable fixture without changing overlay ownership.
+      - docker run --rm --network none --tmpfs /tmp:rw,size=64m,mode=1777 --tmpfs /usr/share/sandbox/kit:rw,size=4m,mode=1777 ahp-kit-test:local
 
   test:mem0:
     desc: Build the Mem0 example and start its database, API and dashboard
