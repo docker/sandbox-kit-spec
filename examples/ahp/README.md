@@ -37,6 +37,7 @@ Create a fresh sandbox with the published mixins:
 
 ```sh
 sbx --cloud run --detach --name ahp-demo \
+  --ttl 1h --on-timeout restart \
   --kit registry.example.com/you/claude-acp:0.99.1 \
   --kit registry.example.com/you/ahp:0.2.2 \
   --kit-arg ahp.exposure=tls-proxy sbx/claude
@@ -56,6 +57,28 @@ HTTPS and that the ingress supports WebSocket upgrades. Use that host with
 If the service supplies no HTTPS URL or cannot upgrade WebSockets, this
 recipe does not establish a usable secure AHP connection.
 
+Some clients, including AgentHostClient on iOS, send an `Origin` header
+even when they also send a valid bearer token. For the example URL above,
+allow that exact HTTPS origin, then restart the existing sandbox:
+
+```sh
+sbx --cloud exec ahp-demo ahp-gateway set-origins https://assigned.example
+sbx --cloud stop ahp-demo
+sbx --cloud run --name ahp-demo --detach
+```
+
+Use the assigned host's HTTPS origin, without `/ahp`. The external WSS
+connection uses port 443 by default; cloud ingress forwards it to sandbox
+port 8765. The backend port is already represented in the assigned host.
+For `wss://assigned.example/ahp`, AgentHostClient sends the origin
+`https://assigned.example`.
+
+`set-origins` replaces the complete allowlist. Pass each trusted origin
+as a separate argument, or pass none to clear it. Settings apply at the
+next gateway startup and persist in its private state directory. Native
+clients that omit `Origin` need no allowlist entry. All clients still
+need the correct token, and other origins remain rejected.
+
 Retrieve the generated token through authenticated sandbox exec:
 
 ```sh
@@ -65,9 +88,11 @@ sbx --cloud exec ahp-demo ahp-gateway token
 Configure a native AHP client with the WebSocket URL and
 `Authorization: Bearer <token>`. The upstream gateway also accepts
 `?token=<token>` when a client cannot set a header. Query tokens can enter
-URL history and proxy logs, so prefer the header. Browser clients that
-send an `Origin` header are refused by this example's empty origin
-allowlist. Native clients that omit that header can connect.
+URL history and proxy logs, so prefer the header. The pinned gateway does
+not accept the `tkn` query parameter used by some clients as a fallback.
+AgentHostClient's primary bearer authentication works once its origin is
+allowed. The Origin allowlist starts empty; configure clients that send
+that header with `set-origins` before connecting.
 
 The `tls-proxy` setting listens on `0.0.0.0:8765` and sets upstream's
 `tlsTerminated` acknowledgement. The gateway itself serves plain HTTP and
@@ -92,8 +117,36 @@ their ordinary session-based auto-stop policy may stop the sandbox.
 An AHP WebSocket connection alone does not guarantee that the runtime
 counts it as an attached session. Use your runtime's lifetime controls
 or keep an `sbx exec` session attached when needed.
-Explicit stop, removal, and the cloud runtime's lifetime policy still
-apply. The Kit does not restart a crashed gateway automatically.
+Explicit stop and removal still apply. The Kit does not restart a crashed
+gateway automatically.
+
+### Restart at the cloud TTL
+
+The cloud creation command above sets `--ttl 1h --on-timeout restart`.
+At each TTL expiry, cloud stops the sandbox and starts it again. The
+startup hook relaunches the gateway. A supplied TTL must be at least one
+hour for this action and remains subject to your account's maximum.
+This timeout action is separate from session-based auto-stop and gateway
+crash recovery.
+
+Each restart disconnects AHP clients and stops running agent processes.
+Reconnect after startup. Resuming an agent conversation depends on the
+adapter's session-loading support and retained state.
+
+Set these flags when creating a fresh sandbox. An existing sandbox keeps
+its original timeout policy; adding the flags to a resume command is
+rejected. Use a new name to create another sandbox with the restart
+policy. To inspect or extend the current TTL, run:
+
+```sh
+sbx --cloud ttl ahp-demo
+sbx --cloud ttl +1h ahp-demo
+```
+
+Extending the TTL moves its deadline; it does not change the timeout
+action. To stop at expiry instead, create with `--on-timeout stop`.
+
+### Configure the gateway process
 
 If an older published copy fails preflight with `unsupported capability
 type com.docker.sandbox/long-running@1`, rebuild and republish the AHP Kit
@@ -150,6 +203,10 @@ under `$HOME/.local/state/ahp-gateway`. The directory has mode 0700;
 the token and config have mode 0600. It does not print the token during
 startup. `ahp-gateway providers` prints metadata without command arguments
 or environment values. `ahp-gateway token` is the explicit secret read.
+`set-origins` stores the exact allowlist in `origins.json` with mode 0600.
+It accepts HTTP or HTTPS origins and rejects wildcards, credentials,
+paths, query strings, and fragments. A missing file leaves the allowlist
+empty; a malformed or linked file prevents startup.
 
 No volume is declared, including no Claude private volume. Token and
 gateway database retention follow the sandbox filesystem's behavior.
@@ -177,6 +234,8 @@ The tests use the pinned gateway and a fake ACP stdio agent. They check
 authentication, the installed-only provider catalog, prompt and reply,
 workspace, literal argv, environment overlays, duplicate-start refusal,
 SIGTERM child cleanup, and SQLite transcript retention across restart.
+They also check allowed and foreign origins, authentication with an
+allowed origin, and allowlist retention across gateway restart.
 Discovery tests cover published group wrappers, aliases, metadata limits,
 conflicts, invalid config, and secret-free diagnostics.
 These are local container checks. They do not verify a real cloud ingress,

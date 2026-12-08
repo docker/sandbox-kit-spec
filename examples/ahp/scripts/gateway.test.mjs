@@ -25,8 +25,8 @@ async function availablePort() {
   return port;
 }
 
-async function connect(url, token) {
-  const socket = new WebSocket(url, token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } });
+async function connect(url, token, origin) {
+  const socket = new WebSocket(url, { origin, ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }) });
   await once(socket, 'open');
   let sequence = 0;
   const pending = new Map();
@@ -49,11 +49,11 @@ async function connect(url, token) {
   } };
 }
 
-async function rejectedConnection(url, token) {
-  const socket = new WebSocket(url, token ? { headers: { authorization: `Bearer ${token}` } } : {});
+async function rejectedConnection(url, token, origin, status = 401) {
+  const socket = new WebSocket(url, { origin, ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}) });
   await new Promise((resolve, reject) => {
     socket.on('unexpected-response', (request, response) => {
-      assert.equal(response.statusCode, 401);
+      assert.equal(response.statusCode, status);
       response.resume();
       socket.terminate();
       resolve();
@@ -141,6 +141,8 @@ test('authenticated AHP launches only installed ACP commands and preserves works
   const url = `ws://127.0.0.1:${port}/ahp`;
   await rejectedConnection(url);
   await rejectedConnection(url, 'wrong-token');
+  const phoneOrigin = 'https://assigned-cloud.example';
+  await rejectedConnection(url, token, phoneOrigin, 403);
   const client = await connect(url, token);
   t.after(() => client.socket.terminate());
   const initialized = await client.rpc('initialize', { clientId: 'example-test', protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
@@ -180,6 +182,11 @@ test('authenticated AHP launches only installed ACP commands and preserves works
   assert.ok(transcript.includes('workspace with spaces'));
   assert.ok(transcript.includes('ahp-should-never-exist'));
   assert.ok(!await stat('/tmp/ahp-should-never-exist').then(() => true, () => false));
+  // Updating the next-start trust list must not alter a running gateway or
+  // require its lifetime lock, which stays held until its process exits.
+  execFileSync(process.execPath, [helper, 'set-origins', phoneOrigin, '--state-dir', state]);
+  assert.equal(await readFile(join(state, 'config.json'), 'utf8'), originalConfig);
+  await rejectedConnection(url, token, phoneOrigin, 403);
   child.kill('SIGTERM');
   const [code, signal] = await once(child, 'exit');
   assert.equal(code, 0, output);
@@ -189,6 +196,12 @@ test('authenticated AHP launches only installed ACP commands and preserves works
   child = launch();
   await until(() => output.includes('listening on'), 'restarted gateway');
   assert.equal(execFileSync(process.execPath, [helper, 'token', '--state-dir', state], { encoding: 'utf8' }).trim(), token);
+  await rejectedConnection(url, 'wrong-token', phoneOrigin);
+  await rejectedConnection(url, token, 'https://unrelated.example', 403);
+  const phone = await connect(url, token, phoneOrigin);
+  t.after(() => phone.socket.terminate());
+  const phoneInitialized = await phone.rpc('initialize', { clientId: 'phone-restart', protocolVersions: SUPPORTED_PROTOCOL_VERSIONS });
+  assert.equal(phoneInitialized.defaultDirectory, pathToFileURL(workspace).href);
   const reconnected = await connect(url, token);
   t.after(() => reconnected.socket.terminate());
   await reconnected.rpc('initialize', { clientId: 'example-restart', protocolVersions: SUPPORTED_PROTOCOL_VERSIONS });

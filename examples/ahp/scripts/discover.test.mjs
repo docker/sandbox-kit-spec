@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile, symlink, stat } from 'node:fs/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -202,4 +202,79 @@ test('diagnostic commands omit secrets and startup refuses empty metadata or lin
   const linked = spawnSync(process.execPath, [helper, 'prepare', '--kit-root', root, '--state-dir', state], { encoding: 'utf8' });
   assert.equal(linked.status, 1);
   assert.equal(await readFile(target, 'utf8'), 'private');
+});
+
+// Cloud ingress assigns its Origin after creation, so the exact trust list
+// must be configurable without replacing the sandbox or changing its token.
+test('origin settings persist as a private exact list and prepare loads replacements', async t => {
+  const root = await fixtures(t, { adapter: { provides: ['claude'], capabilities: [acp(base)] } });
+  const state = join(root, 'state');
+  const invoke = (...args) => spawnSync(process.execPath,
+    [helper, ...args, '--kit-root', root, '--state-dir', state], { encoding: 'utf8' });
+  const set = invoke('set-origins', 'HTTPS://Phone.Example:443/', 'https://phone.example', 'http://localhost:9000');
+  assert.equal(set.status, 0, set.stderr);
+  const settings = join(state, 'origins.json');
+  const expected = ['http://localhost:9000', 'https://phone.example'];
+  assert.deepEqual(JSON.parse(await readFile(settings, 'utf8')), expected);
+  assert.equal((await stat(state)).mode & 0o777, 0o700);
+  assert.equal((await stat(settings)).mode & 0o777, 0o600);
+  assert.equal(invoke('set-origins', ...expected).status, 0);
+  const prepared = invoke('prepare');
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const first = JSON.parse(await readFile(prepared.stdout.trim(), 'utf8'));
+  assert.deepEqual(first.listener.allowedOrigins, expected);
+  assert.equal(first.listener.allowAnyOrigin, false);
+  const token = await readFile(join(state, 'token'), 'utf8');
+  assert.equal(invoke('set-origins').status, 0);
+  const cleared = invoke('prepare');
+  assert.equal(cleared.status, 0, cleared.stderr);
+  assert.deepEqual(JSON.parse(await readFile(cleared.stdout.trim(), 'utf8')).listener.allowedOrigins, []);
+  assert.equal(await readFile(join(state, 'token'), 'utf8'), token);
+});
+
+test('invalid origin input preserves the previous settings and omits rejected URL values', async t => {
+  const root = await fixtures(t, {});
+  const state = join(root, 'state');
+  await mkdir(state);
+  const target = join(state, 'origins.json');
+  const original = '["https://trusted.example"]\n';
+  await writeFile(target, original);
+  for (const origin of ['*', 'null', 'file:///tmp', 'https://*.example', 'https://user:secret@trusted.example',
+    'https://trusted.example/path', 'https://trusted.example/path/..', 'https://@trusted.example',
+    'https://trusted.example/?token=secret', 'https://trusted.example/#secret', 'https://trusted.example/?', 'https://trusted.example/#']) {
+    const result = spawnSync(process.execPath, [helper, 'set-origins', origin, '--state-dir', state], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /origin/i);
+    assert.ok(!result.stderr.includes('secret'), result.stderr);
+    assert.equal(await readFile(target, 'utf8'), original);
+  }
+});
+
+test('startup refuses malformed and linked origin settings without revealing their contents', async t => {
+  const root = await fixtures(t, { adapter: { provides: ['claude'], capabilities: [acp(base)] } });
+  const state = join(root, 'state');
+  await mkdir(state);
+  const settings = join(state, 'origins.json');
+  for (const content of ['{secret-settings', 'null', '["https://trusted.example/secret-path"]', '{}']) {
+    await writeFile(settings, content);
+    const result = spawnSync(process.execPath, [helper, 'prepare', '--kit-root', root, '--state-dir', state], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /origin/i);
+    assert.ok(!result.stderr.includes('secret-'), result.stderr);
+  }
+  await rm(settings);
+  const target = join(root, 'unrelated-origin-settings');
+  await writeFile(target, '["https://trusted.example"]');
+  await symlink(target, settings);
+  const linked = spawnSync(process.execPath, [helper, 'prepare', '--kit-root', root, '--state-dir', state], { encoding: 'utf8' });
+  assert.equal(linked.status, 1);
+  assert.match(linked.stderr, /origin/i);
+  assert.equal(await readFile(target, 'utf8'), '["https://trusted.example"]');
+  await rm(settings);
+  execFileSync('mkfifo', [settings]);
+  const fifo = spawnSync(process.execPath, [helper, 'prepare', '--kit-root', root, '--state-dir', state],
+    { encoding: 'utf8', timeout: 1000 });
+  assert.ifError(fifo.error);
+  assert.equal(fifo.status, 1);
+  assert.match(fifo.stderr, /origin settings must be a regular file/);
 });

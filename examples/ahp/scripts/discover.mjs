@@ -146,12 +146,12 @@ export async function readInstalled(root) {
   return { launches, skipped };
 }
 
-export function makeConfig(discovery, defaults, { exposure, token, stateDir, workspace, port }) {
+export function makeConfig(discovery, defaults, { exposure, token, stateDir, workspace, port, allowedOrigins = [] }) {
   if (!['loopback', 'tls-proxy'].includes(exposure)) throw new Error('exposure must be loopback or tls-proxy');
   return {
     version: 1,
     listener: { host: exposure === 'loopback' ? '127.0.0.1' : '0.0.0.0', port, path: '/ahp', tlsTerminated: exposure === 'tls-proxy',
-      allowAnyOrigin: false, allowedOrigins: [] },
+      allowAnyOrigin: false, allowedOrigins },
     auth: { token },
     database: { path: join(stateDir, 'gateway.db') },
     // Upstream overlays built-ins. Disable the installed default catalog and
@@ -194,6 +194,38 @@ async function privateToken(stateDir, create) {
   } finally { await file.close(); }
 }
 
+// Origins are explicit trust settings, not request-derived hostnames. A
+// pasted URL can contain a token, so every rejection omits its raw value.
+function normalizeOrigins(values) {
+  const invalid = () => new Error('origin settings must contain only exact HTTP(S) origins');
+  if (!Array.isArray(values)) throw invalid();
+  return [...new Set(values.map(value => {
+    if (typeof value !== 'string' || !/^https?:\/\/[^/?#\\@\s*]+\/?$/i.test(value)) throw invalid();
+    let url;
+    try { url = new URL(value); } catch { throw invalid(); }
+    if (url.username || url.password || url.hostname.includes('*') || url.href !== `${url.origin}/`) throw invalid();
+    return url.origin;
+  }))].sort();
+}
+
+async function readOrigins(stateDir) {
+  let file;
+  // A named pipe must reach the regular-file check without waiting for a writer.
+  try { file = await open(join(stateDir, 'origins.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw new Error('origin settings must be a readable regular file');
+  }
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('origin settings must be a regular file');
+    await file.chmod(0o600);
+    let values;
+    try { values = JSON.parse(await file.readFile('utf8')); }
+    catch { throw new Error('origin settings must be a JSON list of exact HTTP(S) origins'); }
+    return normalizeOrigins(values);
+  } finally { await file.close(); }
+}
+
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     'kit-root': { type: 'string', default: '/usr/share/sandbox/kit' },
@@ -202,10 +234,24 @@ async function main() {
     exposure: { type: 'string', default: process.env.AHP_EXPOSURE ?? 'loopback' },
   } });
   const command = positionals[0];
-  if (positionals.length !== 1 || !['lock-path', 'prepare', 'providers', 'token'].includes(command)) {
-    throw new Error('usage: ahp-gateway {serve|providers|token} [--kit-root PATH] [--state-dir PATH] [--port NUMBER] [--exposure loopback|tls-proxy]');
+  if (!['lock-path', 'prepare', 'providers', 'token', 'set-origins'].includes(command) ||
+      (command !== 'set-origins' && positionals.length !== 1)) {
+    throw new Error('usage: ahp-gateway {serve|providers|token|set-origins [ORIGIN...]} [--kit-root PATH] [--state-dir PATH] [--port NUMBER] [--exposure loopback|tls-proxy]');
   }
   for (const key of ['kit-root', 'state-dir']) if (!isAbsolute(values[key])) throw new Error(`${key} must be absolute`);
+  if (command === 'set-origins') {
+    const origins = normalizeOrigins(positionals.slice(1));
+    const stateDir = values['state-dir'];
+    await privateDirectory(stateDir, true);
+    // Replace the whole next-start list atomically. The running gateway holds
+    // its lifetime lock, but these settings take effect only at its next boot.
+    const target = join(stateDir, 'origins.json');
+    const temporary = join(stateDir, `.origins-${process.pid}-${randomBytes(8).toString('hex')}`);
+    await writeFile(temporary, `${JSON.stringify(origins)}\n`, { flag: 'wx', mode: 0o600 });
+    await rename(temporary, target);
+    process.stdout.write('Origin settings saved; restart the gateway to apply them.\n');
+    return;
+  }
   if (command === 'lock-path') {
     await privateDirectory(values['state-dir'], true);
     process.stdout.write(`${join(values['state-dir'], 'gateway.lock')}\n`);
@@ -232,7 +278,8 @@ async function main() {
   const stateDir = values['state-dir'];
   const token = await privateToken(stateDir, true);
   const defaults = JSON.parse(await readFile(join(gateway, 'ahp-acp-gateway.default.json'), 'utf8'));
-  const config = makeConfig(discovery, defaults, { exposure: values.exposure, token, stateDir, workspace, port });
+  const allowedOrigins = await readOrigins(stateDir);
+  const config = makeConfig(discovery, defaults, { exposure: values.exposure, token, stateDir, workspace, port, allowedOrigins });
   const target = join(stateDir, 'config.json');
   const temporary = join(stateDir, `.config-${process.pid}-${randomBytes(8).toString('hex')}`);
   await writeFile(temporary, `${JSON.stringify(config)}\n`, { flag: 'wx', mode: 0o600 });
