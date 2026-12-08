@@ -71,7 +71,10 @@ capabilities:
           description: Start the authenticated gateway for installed ACP commands
 
   # A detached service otherwise remains subject to session-based auto-stop.
+  # Older cloud runtimes can still run the gateway with their normal lifetime
+  # policy when they cannot honor this keepalive request.
   - type: com.docker.sandbox/long-running@1
+    optional: true
 
   # The safe default binds inside the sandbox. tls-proxy is an explicit
   # acknowledgement of HTTPS ingress; port publication alone supplies no TLS.

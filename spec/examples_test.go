@@ -98,3 +98,51 @@ func selectExampleContext(t *testing.T, d *Descriptor, version string) *Descript
 	selected.Capabilities = selection.Capabilities
 	return &selected
 }
+
+// Cloud runtimes that lack session-lifetime control must still select the
+// gateway's startup hook and port. Supporting runtimes retain that control.
+func TestAHPExampleSelectionWithoutLongRunningSupport(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "examples", "ahp", "ahp.yaml"))
+	require.NoError(t, err)
+	d, err := Decode(raw)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name        string
+		longRunning bool
+	}{
+		{name: "unsupported"},
+		{name: "supported", longRunning: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			supported := []string{CapabilityLifecycle, CapabilityPort}
+			if tc.longRunning {
+				supported = append(supported, CapabilityLongRunning)
+			}
+			selection, err := SelectCapabilities(t.Context(), "ahp", d, Supported(supported...))
+			require.NoError(t, err)
+			require.True(t, HasCapability(selection.Capabilities, CapabilityLifecycle))
+			require.True(t, HasCapability(selection.Capabilities, CapabilityPort))
+			require.Equal(t, tc.longRunning, HasCapability(selection.Capabilities, CapabilityLongRunning))
+			selectedByType := map[string]Capability{}
+			for _, capability := range selection.Capabilities {
+				selectedByType[capability.Type] = capability
+			}
+			for _, capability := range d.Capabilities {
+				if capability.Type == CapabilityLifecycle || capability.Type == CapabilityPort {
+					require.Equal(t, capability.Config, selectedByType[capability.Type].Config)
+				}
+			}
+			if tc.longRunning {
+				require.Empty(t, selection.Skipped)
+			} else {
+				require.Len(t, selection.Skipped, 1)
+			}
+			selected := *d
+			selected.Capabilities = selection.Capabilities
+			selectedRaw, err := json.Marshal(selected)
+			require.NoError(t, err)
+			_, err = ValidateEffective(selectedRaw, &selected)
+			require.NoError(t, err)
+		})
+	}
+}
