@@ -767,7 +767,7 @@ var checks = []check{
 					len(entries), entries[0])
 			}
 			var findings []report.Finding
-			hasNamespacedPackage := false
+			namespaced := map[string]bool{}
 			for _, db := range spec.PackageDatabases() {
 				entries := byNamespace[db.Namespace]
 				compatibility := map[string]bool{}
@@ -781,7 +781,7 @@ var checks = []check{
 					// A preferred entry identifies the new publisher and
 					// therefore also promises its compatibility spelling.
 					if entry.namespace != db.Namespace {
-						hasNamespacedPackage = true
+						namespaced[db.Namespace+"/"+entry.name+"@"+entry.version] = true
 					}
 					if entry.namespace != db.Namespace && !compatibility[entry.name+"@"+entry.version] {
 						findings = append(findings, report.Failf(
@@ -790,7 +790,7 @@ var checks = []check{
 					}
 				}
 			}
-			if hasNamespacedPackage && s.descriptor.Version == "" {
+			if len(namespaced) > 0 && s.descriptor.Version == "" {
 				if version := spec.OCIAnnotations(s.descriptor)[spec.OCIAnnotationVersion]; version != "" {
 					findings = append(findings, report.Failf(
 						"namespaced package provides require the inferred kit version %s to be stated explicitly in version; older readers otherwise infer different OCI metadata", version))
@@ -818,6 +818,18 @@ var checks = []check{
 				entries := byNamespace[db.Namespace]
 				if len(entries) == 0 {
 					continue
+				}
+				// A non-set publication promises the complete pair once
+				// any preferred names appear. Sets may intersect older
+				// legacy-only inventories with newer paired inventories.
+				if len(namespaced) > 0 {
+					for _, entry := range entries {
+						if entry.namespace == db.Namespace && !namespaced[db.Namespace+"/"+entry.name+"@"+entry.version] {
+							findings = append(findings, report.Failf(
+								"%s has no matching namespaced provide at the same version; schema 3 publishes both namespace spellings for every package",
+								entry.spelling))
+						}
+					}
 				}
 				body, present, err := s.artifact.ReadFile(ctx, db.Path)
 				switch {

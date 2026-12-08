@@ -1089,6 +1089,62 @@ func TestPreferredPackageProvidesNeedTheirDatabaseAndCompatibilityName(t *testin
 	}
 }
 
+// A new publisher promises equal inventories, while historical publications
+// and sets intersecting historical and new members may retain legacy names.
+func TestPackageNamespaceInventoriesAgreeOutsideMergedSets(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		other := "apk"
+		if namespace == "apk" {
+			other = "deb"
+		}
+		legacyTool := namespace + "/tool@1.2.3"
+		preferredTool := "com.docker.kit." + legacyTool
+		legacyExtra := namespace + "/extra@2.0"
+		for _, tc := range []struct {
+			name     string
+			provides []string
+			unpaired string
+		}{
+			{name: "historical", provides: []string{legacyTool, legacyExtra}},
+			{name: "paired", provides: []string{legacyTool, preferredTool, legacyExtra, "com.docker.kit." + legacyExtra}},
+			{name: "preferred missing", provides: []string{legacyTool, preferredTool, legacyExtra}, unpaired: legacyExtra},
+			{name: "other database preferred missing", provides: []string{legacyTool, preferredTool, other + "/extra@2.0"}, unpaired: other + "/extra@2.0"},
+		} {
+			for _, merged := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/merged=%t", namespace, tc.name, merged), func(t *testing.T) {
+					quoted := make([]string, len(tc.provides))
+					for i, entry := range tc.provides {
+						quoted[i] = fmt.Sprintf("%q", entry)
+					}
+					a := derivedWorkload(t, quoted, map[string]string{"tool": "1.2.3-7", "extra": "2.0-1", "omitted": "3.0-1"})
+					a.files[spec.ApkInstalledPath] = []byte("P:tool\nV:1.2.3-r7\n\nP:extra\nV:2.0-r1\n\nP:omitted\nV:3.0-r1\n")
+					if merged {
+						d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+						require.NoError(t, err)
+						d.Kits = []spec.Kit{{Ref: "reg.io/shell:1", Digest: "sha256:" + strings.Repeat("a", 64)}}
+						raw, err := json.Marshal(d)
+						require.NoError(t, err)
+						a.annotations[spec.AnnotationDescriptor] = string(raw)
+					}
+					got, present := findings(t, a)["derived-provides"]
+					switch {
+					case merged:
+						require.True(t, present)
+						require.Equal(t, report.Skip, got.Severity)
+					case tc.unpaired != "":
+						require.True(t, present)
+						require.Equal(t, report.Fail, got.Severity)
+						require.Contains(t, got.Detail, tc.unpaired)
+						require.Contains(t, got.Detail, "namespaced provide")
+					default:
+						require.False(t, present, "%+v", got)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestPreferredPackageProvidesAreWorkloadOnly(t *testing.T) {
 	for _, namespace := range []string{"deb", "apk"} {
 		for _, merged := range []bool{false, true} {
