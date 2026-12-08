@@ -1,0 +1,80 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=../../schema/kit.schema.json
+schemaVersion: "3"
+kind: mixin
+displayName: AHP gateway
+author: Docker, Inc.
+description: Expose installed ACP launch declarations through an authenticated AHP gateway
+sourceUrl: https://github.com/formulahendry/ahp-acp-gateway
+licenses: [MIT]
+version: "0.2.2"
+provides: ["ahp@0.2.2"]
+
+args:
+  exposure:
+    default: loopback
+    enum: [loopback, tls-proxy]
+    description: >-
+      loopback listens inside the sandbox only; tls-proxy listens on all
+      IPv4 interfaces and acknowledges that an external HTTPS proxy
+      terminates TLS before forwarding to the gateway
+    env: AHP_EXPOSURE
+
+capabilities:
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        - command: [ahp-gateway, serve]
+          user: agent
+          background: true
+          # Hooks have no generic agent-session environment. These are the
+          # explicit inputs for current Claude and Codex adapters. BASH_ENV
+          # preserves the shell setup that their ordinary exec sessions use.
+          env:
+            - AHP_EXPOSURE
+            - WORKSPACE_DIR
+            - HTTP_PROXY
+            - HTTPS_PROXY
+            - ALL_PROXY
+            - NO_PROXY
+            - http_proxy
+            - https_proxy
+            - all_proxy
+            - no_proxy
+            - SSL_CERT_FILE
+            - SSL_CERT_DIR
+            - NODE_EXTRA_CA_CERTS
+            - REQUESTS_CA_BUNDLE
+            - CURL_CA_BUNDLE
+            - BASH_ENV
+            - CODEX_HOME
+            - CODEX_PATH
+            - CODEX_MODEL
+            - CODEX_REASONING_EFFORT
+            - OPENAI_API_KEY
+            - OPENAI_BASE_URL
+            - CLAUDE_CONFIG_DIR
+            - CLAUDE_CODE_EXECUTABLE
+            - CLAUDE_ENV_FILE
+            - CLAUDE_MODEL
+            - CLAUDE_REASONING_EFFORT
+            - CLAUDE_CODE_EFFORT_LEVEL
+            - ANTHROPIC_API_KEY
+            - ANTHROPIC_AUTH_TOKEN
+            - ANTHROPIC_BASE_URL
+            - CLAUDE_CODE_OAUTH_TOKEN
+            - MCP_GATEWAY_URL
+            - MCP_SENTINEL_TOKEN_NAME
+          description: Start the authenticated gateway for installed ACP commands
+
+  # A detached service otherwise remains subject to session-based auto-stop.
+  - type: com.docker.sandbox/long-running@1
+
+  # The safe default binds inside the sandbox. tls-proxy is an explicit
+  # acknowledgement of HTTPS ingress; port publication alone supplies no TLS.
+  - type: com.docker.sandbox/port@1
+    config:
+      name: ahp
+      container: 8765
+      transport: tcp
+      family: ipv4

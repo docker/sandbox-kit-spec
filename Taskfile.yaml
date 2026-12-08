@@ -15,7 +15,7 @@ vars:
   # so they only build once those kits have been pushed to the namespace
   # their `registry` arg names. Build one on its own:
   # `task kit:build KIT=team BUILD_ARGS='--build-arg registry=docker.io/me'`.
-  KITS: docker-auth hello gh gh-comment tool shell ubuntu-docker ubi-docker alpine builder motd wordpress mem0 mem0-context claude claude-mixin claude-acp claude-sessions codex codex-mixin codex-acp codex-sessions cursor cursor-mixin devin devin-mixin docker-agent docker-agent-mixin gemini gemini-mixin opencode opencode-mixin skills dev-tools optional-cache shared-cache git-signing github-ssh review-skill skills-hub pstack
+  KITS: ahp docker-auth hello gh gh-comment tool shell ubuntu-docker ubi-docker alpine builder motd wordpress mem0 mem0-context claude claude-mixin claude-acp claude-sessions codex codex-mixin codex-acp codex-sessions cursor cursor-mixin devin devin-mixin docker-agent docker-agent-mixin gemini gemini-mixin opencode opencode-mixin skills dev-tools optional-cache shared-cache git-signing github-ssh review-skill skills-hub pstack
   # Empty means "the kit's own version answers": build and push refresh an
   # upstream-tracked descriptor from the vendor's latest release and tag
   # with it, so an image tag can never name a version the kit did not
@@ -121,6 +121,17 @@ tasks:
     cmds:
       # Match the full test target rather than relying on Go's default.
       - GOWORK=off go test -timeout 20m ./tck/sandbox/...
+
+  test:ahp:
+    desc: Build the AHP overlay and exercise discovery and authenticated ACP prompts offline
+    vars:
+      AHP_TEST_BUILDER: '{{default "kit-builder" .BUILDER}}'
+    cmds:
+      # A local test tag isolates the exported artifact from public Kit refs.
+      - docker buildx build --builder {{.AHP_TEST_BUILDER}} --target test --load -t ahp-kit-test:local -f examples/ahp/ahp.dockerfile examples/ahp
+      # Test state survives gateway child restarts within this container. A
+      # bounded tmpfs keeps fixtures independent of the daemon disk cache.
+      - docker run --rm --network none --tmpfs /tmp:rw,size=64m,mode=1777 ahp-kit-test:local
 
   test:mem0:
     desc: Build the Mem0 example and start its database, API and dashboard
