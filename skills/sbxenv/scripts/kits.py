@@ -373,7 +373,7 @@ def summarize(ref, digest, man, scoped=None, unscoped=None):
                                     "git-identity", "usb-device", "gpu", "port", "resources", "long-running", "auto-restart",
                                     "clipboard", "display"):
             grants.append({"type": short, "optional": optional, "group": group, "config": cap.get("config")})
-    provides = [p for p in d.get("provides") or [] if not p.startswith(("deb/", "apk/", "rpm/"))]
+    provides = [p for p in d.get("provides") or [] if not p.startswith(("deb/", "apk/", "rpm/", "com.docker.kit.deb/", "com.docker.kit.apk/"))]
     return {
         "ref": ref.text,
         "digest": digest,

@@ -257,11 +257,85 @@ func TestDerivedProvidesParseAsProvides(t *testing.T) {
 	}
 }
 
-// §5.1 reserves the two namespaces for publishing. An author writing one
+func TestPackageDatabasePublishesBothNamesFromTheSameIntersection(t *testing.T) {
+	for _, db := range PackageDatabases() {
+		t.Run(db.Namespace, func(t *testing.T) {
+			listings := [][]Package{
+				{
+					{Name: "shared", Version: "1:2.5.2-3+dhi1"},
+					{Name: "missing", Version: "1.0.0"},
+					{Name: "different", Version: "1.0.0"},
+					{Name: "candidate", Version: "2.0~rc1"},
+					{Name: "invalid", Version: "unknown"},
+					{Name: "UPPER", Version: "1.0.0"},
+					{Name: "multiarch", Version: "1.0.0"},
+					{Name: "multiarch", Version: "1.1.0"},
+				},
+				{
+					{Name: "shared", Version: "1:2.5.2-3+dhi1+b1"},
+					{Name: "different", Version: "1.1.0"},
+					{Name: "candidate", Version: "2.0~rc1"},
+					{Name: "invalid", Version: "unknown"},
+					{Name: "UPPER", Version: "1.0.0"},
+					{Name: "multiarch", Version: "1.0.0"},
+				},
+			}
+			namespaces := db.ProvideNamespaces()
+			require.Equal(t, []string{db.Namespace, "com.docker.kit." + db.Namespace}, namespaces)
+			got := db.DerivedProvides(listings)
+			require.ElementsMatch(t, []string{
+				namespaces[0] + "/shared@2.5.2",
+				namespaces[1] + "/shared@2.5.2",
+			}, got)
+			for _, entry := range got {
+				p, err := ParseProvide(entry)
+				require.NoError(t, err)
+				require.True(t, IsDerivedProvide(p.Name))
+			}
+			require.Empty(t, db.DerivedProvides(nil))
+			require.Empty(t, db.DerivedProvides(append(listings, nil)), "an empty platform drops both spellings")
+		})
+	}
+}
+
+func TestPackageNamespaceSpellingsMatchLiterally(t *testing.T) {
+	for _, db := range PackageDatabases() {
+		legacy, err := ParseProvide(db.Namespace + "/shared@2.5.2")
+		require.NoError(t, err)
+		namespaced, err := ParseRequire(db.ProvideNamespaces()[1] + "/shared >= 2.5")
+		require.NoError(t, err)
+		require.False(t, Satisfies(legacy, namespaced), "new requirements cannot match providers that have not republished")
+		for _, entry := range db.DerivedProvides([][]Package{{{Name: "shared", Version: "2.5.2"}}}) {
+			p, err := ParseProvide(entry)
+			require.NoError(t, err)
+			r, err := ParseRequire(p.Name + " >= 2.5")
+			require.NoError(t, err)
+			require.True(t, Satisfies(p, r))
+		}
+	}
+}
+
+func TestPackageAliasesDoNotVoteOnTheKitVersion(t *testing.T) {
+	provides := []string{"shell@1.0.0"}
+	for _, db := range PackageDatabases() {
+		provides = append(provides, db.DerivedProvides([][]Package{{
+			{Name: "shared", Version: "2.5.2"},
+			{Name: "other", Version: "3.4.5"},
+		}})...)
+	}
+	require.Equal(t, "1.0.0", OCIAnnotations(&Descriptor{Provides: provides})["org.opencontainers.image.version"])
+	require.NotContains(t, OCIAnnotations(&Descriptor{Provides: provides[1:]}), "org.opencontainers.image.version")
+}
+
+// §5.1 reserves both spellings of each package namespace for publishing.
+// An author writing one
 // by hand would be asserting a fact about content with nothing left to
 // check it against, since the published form cannot tell the two apart.
 func TestAuthoredProvidesRefuseTheReservedNamespaces(t *testing.T) {
-	for _, entry := range []string{"deb/bash@5.2.37", "apk/musl@1.2.5", "deb/bash"} {
+	for _, entry := range []string{
+		"deb/bash@5.2.37", "apk/musl@1.2.5", "deb/bash",
+		"com.docker.kit.deb/bash@5.2.37", "com.docker.kit.apk/musl@1.2.5", "com.docker.kit.deb/bash",
+	} {
 		err := RequireAuthoredProvides(&Descriptor{Provides: []string{"shell", entry}})
 		require.ErrorContains(t, err, "publishing fills", entry)
 	}
@@ -283,7 +357,7 @@ func TestAuthoredProvidesRefuseTheReservedNamespaces(t *testing.T) {
 		Kind:          KindWorkload,
 		DisplayName:   "Shell",
 		Version:       "1.0.0",
-		Provides:      []string{"shell", "deb/bash@5.2.37"},
+		Provides:      []string{"shell", "deb/bash@5.2.37", "com.docker.kit.deb/bash@5.2.37", "apk/musl@1.2.5", "com.docker.kit.apk/musl@1.2.5"},
 	}
 	raw, err := json.Marshal(published)
 	require.NoError(t, err)
@@ -357,9 +431,12 @@ func TestASingleLabelNamespaceIsReserved(t *testing.T) {
 func TestIsDerivedProvide(t *testing.T) {
 	require.True(t, IsDerivedProvide("deb/bash"))
 	require.True(t, IsDerivedProvide("apk/musl"))
+	require.True(t, IsDerivedProvide("com.docker.kit.deb/bash"))
+	require.True(t, IsDerivedProvide("com.docker.kit.apk/musl"))
 	require.False(t, IsDerivedProvide("com.docker.kit/bash"),
 		"an authored claim is not evidence read off a filesystem")
 	require.False(t, IsDerivedProvide("com.docker.kit.cmd/bash"), "command provides may be authored explicitly")
 	require.False(t, IsDerivedProvide("deb"))
 	require.False(t, IsDerivedProvide("com.example.deb/bash"))
+	require.False(t, IsDerivedProvide("com.docker.kit.deb-tools/bash"))
 }

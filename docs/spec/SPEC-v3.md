@@ -365,23 +365,34 @@ by whoever shipped first.
 `PATH`, such as `com.docker.kit.cmd/jq`. It uses the existing reverse-DNS
 grammar, so published command names require no new namespace syntax in
 readers. It is distinct from a bare semantic capability such as `jq` and
-from a package inventory entry such as `deb/jq`. Authors can state command
-names in `provides` or `providesFrom`, and workloads can discover them
+from a package inventory entry such as `com.docker.kit.deb/jq`. Authors
+can state command names in `provides` or `providesFrom`, and workloads can
+discover them
 through [§9.8](#98-provides-discovered-from-commands). A mixin that installs
 a command states its `com.docker.kit.cmd/` provide explicitly. The name
 alone does not establish a library ABI or a particular implementation's
 command-line options. The bare `openssl` shared-runtime contract, for
 example, remains separate from `com.docker.kit.cmd/openssl`.
 
-`deb/` and `apk/` are the single-label namespaces defined here, both for
-[§9.6](#96-derived-provides), and both **MUST NOT** be authored: an entry <!-- tck: SPEC-v3 §5.1/derived-namespaces-reserved -->
-under either is evidence publishing read out of a filesystem, and an
-author writing one by hand would be asserting a fact about content rather
-than offering a capability. They are short on purpose — a package
-ecosystem is not an organization, so `com.docker.*` would attribute
-`deb/bash` to Docker rather than to the dpkg database it came out of, and
-these are the names [purl](https://github.com/package-url/purl-spec)
-already uses for the same ecosystems.
+`com.docker.kit.deb/` and `com.docker.kit.apk/` name installed Debian and
+APK packages. Publishing also retains the legacy `deb/` and `apk/`
+spellings throughout schema 3, so existing package requirements continue
+to match. The legacy spellings remain the only single-label namespaces
+defined here. They identify the same package ecosystems as
+[purl](https://github.com/package-url/purl-spec).
+
+All four package namespaces **MUST NOT** be authored in `provides` or <!-- tck: SPEC-v3 §5.1/derived-namespaces-reserved -->
+`providesFrom`. Each entry is evidence publishing read out of a filesystem,
+and an author writing one by hand would assert a fact about content rather
+than offer a capability. Command names remain authorable.
+
+The two spellings are separate relation names. For example,
+`com.docker.kit.deb/bash` does not match `deb/bash`. A consumer can use the
+namespaced spelling only after its provider publishes that spelling.
+Retaining both provides preserves existing requirements even with released
+readers. Previously published descriptors with only legacy package names
+remain valid. Changing namespace syntax neither changes a Debian package
+into an APK package nor makes a package name a command or library contract.
 
 ### 5.2 Versions
 
@@ -1280,13 +1291,26 @@ release number wearing the name of a shell. What `bash` is at is a fact,
 and the filesystem already records it.
 
 So publishing reads the package databases out of the content and states
-one entry per installed package:
+both a namespaced entry and its legacy counterpart per installed package:
 
-| Namespace | Database |
-|---|---|
-| `deb/` | `/var/lib/dpkg/status` |
-| `apk/` | `/lib/apk/db/installed` |
+| Namespace | Legacy namespace | Database |
+|---|---|---|
+| `com.docker.kit.deb/` | `deb/` | `/var/lib/dpkg/status` |
+| `com.docker.kit.apk/` | `apk/` | `/lib/apk/db/installed` |
 
+- Publishing **MUST** emit both namespace spellings at the same package <!-- tck: SPEC-v3 §9.6/package-namespace-aliases -->
+  version throughout schema 3. For example, an installed Bash package at
+  version `5.2.37-2` yields both `com.docker.kit.deb/bash@5.2.37` and
+  `deb/bash@5.2.37`. Compute package and version agreement across platforms
+  before emitting the pair, so neither spelling advertises more than the
+  other. Earlier publications with only legacy entries remain valid.
+- When namespaced package entries are present, publishing **MUST** <!-- tck: SPEC-v3 §9.6/inferred-version-explicit -->
+  preserve the Kit's OCI version projection for released readers. Record
+  an inferred Kit version in the published `version:` field. If only
+  released readers infer a version from the package entries, fail
+  publishing and require an explicit Kit version. A package's version is
+  not the Kit's release version. If neither projection infers a version,
+  leave it absent.
 - Derivation applies to `kind: workload` only. A workload's layers are a <!-- tck: SPEC-v3 §9.6/workload-only -->
   root filesystem, so its database is an inventory; a mixin's are a
   delta, where a database is whatever its recipe happened to rewrite.
@@ -1338,6 +1362,19 @@ Derived entries do not vote on
 archive never agrees on one version, and counting it would leave every
 Kit that named no `version:` with no version annotation at all.
 
+Older frontends recognize only the legacy spellings as derived. When a
+multi-platform index combines independently published native images,
+reconcile the dotted inventory across the target platforms before
+publishing that index, or assemble its sets with an updated frontend. An
+unchanged older set frontend needs identical dotted inventories across
+all target manifests because it compares them as authored declarations.
+
+A set republished through an older frontend also needs its own explicit
+`version:` to preserve an inferred OCI version annotation. Without it,
+that frontend counts the dotted entries as authored versions and may
+omit the annotation. Materializing a member's version does not state the
+version of a new set.
+
 ### 9.7 Provides stated from a path
 
 Derived entries are an inventory, and they carry the distribution's
@@ -1364,16 +1401,18 @@ Each key is a capability name and each value the absolute path of a
 file in the Kit's own filesystem. Publishing finds the installed package
 that owns the file and states `name@version` in `provides`, with that
 package's version as [§9.6](#96-derived-provides) renders it. The Kit
-above publishes `python@3.14.10` beside `deb/python-3.14@3.14.10`, and
-keeps publishing `python` when the package underneath is renamed.
+above publishes `python@3.14.10` beside
+`com.docker.kit.deb/python-3.14@3.14.10` and its legacy
+`deb/python-3.14@3.14.10` counterpart. It keeps publishing `python` when
+the package underneath is renamed.
 
 The path names the command rather than the package because the command
 is what a requirer means, and because it is the name that survives:
 `/usr/bin/python3` is there under every Python 3 a base image has
 shipped.
 
-- A key **MUST** be a capability name outside the `deb/` and `apk/` <!-- tck: SPEC-v3 §9.7/name-is-authored -->
-  package inventory namespaces [§5.1](#51-names-and-namespaces) reserves,
+- A key **MUST** be a capability name outside all four package inventory <!-- tck: SPEC-v3 §9.7/name-is-authored -->
+  namespaces [§5.1](#51-names-and-namespaces) reserves,
   and absent from the Kit's `provides`, in either spelling. A
   capability has one version, and two entries for it leave a resolver to
   pick. A value is a literal, absolute, canonical path: arg references

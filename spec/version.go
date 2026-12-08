@@ -49,7 +49,7 @@ const DefaultCapabilityNamespace = "com.docker.kit"
 
 // DebNamespace and ApkNamespace hold what a kit's own filesystem says it
 // carries, rather than what its author wrote down: publishing reads the
-// package databases and states one entry per installed package (§9.6).
+// package databases and states entries for each installed package (§9.6).
 //
 // Their own namespaces, and not com.docker.kit, because they are facts of
 // a different kind and a different authority. A bare `node` is a claim an
@@ -60,6 +60,22 @@ const (
 	DebNamespace = "deb"
 	ApkNamespace = "apk"
 )
+
+// DebPackageNamespace and ApkPackageNamespace give package inventory the
+// same reverse-DNS shape as command names. Publishing retains the legacy
+// spellings above because released readers match those names literally.
+const (
+	DebPackageNamespace = "com.docker.kit.deb"
+	ApkPackageNamespace = "com.docker.kit.apk"
+)
+
+// packageNamespaceAliases joins publication spellings, not resolver
+// identities. Keeping the map here makes authoring restrictions and
+// package publication agree without changing literal name matching.
+var packageNamespaceAliases = map[string]string{
+	DebNamespace: DebPackageNamespace,
+	ApkNamespace: ApkPackageNamespace,
+}
 
 // CmdNamespace names executable availability independently of the broader
 // contracts in the default namespace. Authors may state command provides too;
@@ -78,7 +94,15 @@ const CmdNamespace = "com.docker.kit.cmd"
 // reads better when it can say which is which.
 func IsDerivedProvide(name string) bool {
 	ns, _, qualified := strings.Cut(name, "/")
-	return qualified && (ns == DebNamespace || ns == ApkNamespace)
+	if !qualified {
+		return false
+	}
+	for legacy, namespaced := range packageNamespaceAliases {
+		if ns == legacy || ns == namespaced {
+			return true
+		}
+	}
+	return false
 }
 
 // NormalizeCapabilityName qualifies a bare capability name with the

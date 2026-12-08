@@ -462,8 +462,9 @@ func unversionedProvide(i int, s string) error {
 }
 
 // RequireAuthoredProvides refuses a provides entry an author must not
-// write: §5.1 reserves the deb/ and apk/ namespaces for §9.6, where
-// publishing fills them from the package databases in the content.
+// write: §5.1 reserves the deb/ and apk/ namespaces and their reverse-DNS
+// spellings for §9.6, where publishing fills them from the package
+// databases in the content.
 //
 // Authored form only, which is why it is not folded into Validate: the
 // published form legitimately carries these, and a runtime revalidating

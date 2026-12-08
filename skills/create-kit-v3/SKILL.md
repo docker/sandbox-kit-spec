@@ -346,9 +346,17 @@ Where a requirement is real, require the command or explicit contract
 the workload publishes. Prefer `com.docker.kit.cmd/jq` for an executable
 dependency, or an explicit `openssl` contract for the shared libraries it
 promises.
-Use `deb/` or `apk/` only when installed package identity is itself the
-dependency. Publishing derives these package entries from a workload's
-database (§9.6); never author them. On a multi-platform workload both
+Use `com.docker.kit.deb/` or `com.docker.kit.apk/` only when installed
+package identity is itself the dependency. Publishing derives these
+package entries from a workload's database (§9.6) and retains matching
+`deb/` and `apk/` entries for existing consumers throughout schema 3.
+Never author provides in any of these four namespaces, including through
+`providesFrom`. The spellings match literally, so verify that a provider
+publishes a namespaced entry before requiring it. Older publications that
+carry only legacy entries remain valid. Publishing states an inferred
+Kit version explicitly for older readers. If only those readers would
+infer a package version, publishing fails and asks for the Kit's own
+`version:` instead. On a multi-platform workload both
 package inventory and command discovery emit only names and versions
 shared across every platform, so check each arch, not just your own
 (`docker run --rm --platform linux/arm64 <base> dpkg-query -W -f='${Version} ${Status}\n' <pkg>`),

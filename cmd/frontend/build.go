@@ -350,6 +350,15 @@ func Build(ctx context.Context, c gwclient.Client) (*gwclient.Result, error) {
 		}
 	}
 
+	// Older readers count reverse-DNS package entries as authored versions.
+	// State an inferred kit version before either serialization so their
+	// annotation checks see the same version as this publisher, including
+	// when the descriptor came from a set rather than a local workload.
+	published, pd, err = withInferredPackageVersion(published, pd)
+	if err != nil {
+		return nil, withYAMLSource(err, filename, src.descriptor)
+	}
+
 	// The annotation carries the published descriptor as compact JSON:
 	// authored YAML is the human surface, but the published form is a
 	// derived artifact (args expanded, contentFile rewritten), and JSON
@@ -1159,6 +1168,34 @@ func withDerivedProvides(published []byte, derived []string) ([]byte, *spec.Desc
 		return nil, nil, fmt.Errorf("descriptor with %d provides entries derived from image content: %w", len(derived), err)
 	}
 	return out, pd, nil
+}
+
+// withInferredPackageVersion limits the compatibility rewrite to new package
+// vocabulary. Existing publications without those entries retain their bytes.
+func withInferredPackageVersion(published []byte, d *spec.Descriptor) ([]byte, *spec.Descriptor, error) {
+	for _, entry := range d.Provides {
+		p, err := spec.ParseProvide(entry)
+		if err != nil {
+			return nil, nil, err
+		}
+		namespace, _, _ := strings.Cut(p.Name, "/")
+		if namespace != spec.DebPackageNamespace && namespace != spec.ApkPackageNamespace {
+			continue
+		}
+		out, err := spec.WithInferredVersion(published)
+		if err != nil {
+			return nil, nil, err
+		}
+		decoded, err := spec.Decode(out)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, err := spec.ValidatePublished(out, decoded); err != nil {
+			return nil, nil, err
+		}
+		return out, decoded, nil
+	}
+	return published, d, nil
 }
 
 // aliasedElsewhere reports whether anything in the document references

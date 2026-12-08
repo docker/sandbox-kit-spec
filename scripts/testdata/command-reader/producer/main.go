@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,47 @@ func publish() error {
 	if len(os.Args) != 2 {
 		return fmt.Errorf("usage: command-reader-producer OUTPUT_DIRECTORY")
 	}
+	for _, fixture := range []struct {
+		name  string
+		files fstest.MapFS
+	}{
+		{"debian", fstest.MapFS{
+			"var/lib/dpkg/status":         {Data: []byte("Package: bash\nStatus: install ok installed\nVersion: 5.2.37-2\n")},
+			"var/lib/dpkg/info/bash.list": {Data: []byte("/usr/bin/sh\n")},
+			"usr/bin/sh":                  {Data: []byte("executable"), Mode: 0o755},
+		}},
+		{"alpine", fstest.MapFS{
+			"lib/apk/db/installed": {Data: []byte("P:busybox\nV:1.37.0-r1\nF:usr/bin\nR:sh\n")},
+			"usr/bin/sh":           {Data: []byte("executable"), Mode: 0o755},
+		}},
+	} {
+		if err := publishImage(fixture.name, imageFiles{fixture.files}); err != nil {
+			return fmt.Errorf("%s: %w", fixture.name, err)
+		}
+	}
+	inferred := &spec.Descriptor{SchemaVersion: "3", Kind: spec.KindWorkload, Provides: []string{"shell@1.0.0"}}
+	for _, db := range spec.PackageDatabases() {
+		if db.Namespace == spec.DebNamespace {
+			inferred.Provides = append(inferred.Provides, db.DerivedProvides([][]spec.Package{{{Name: "bash", Version: "5.2.37-2"}}})...)
+		}
+	}
+	if err := writeDescriptor("inferred", inferred); err != nil {
+		return err
+	}
+	packageOnly := *inferred
+	packageOnly.Provides = inferred.Provides[1:]
+	raw, err := yaml.Marshal(&packageOnly)
+	if err != nil {
+		return err
+	}
+	if _, err := spec.WithInferredVersion(raw); err == nil || !strings.Contains(err.Error(), "kit version stated explicitly in version") {
+		return fmt.Errorf("package-only publication must require an explicit kit version, got %v", err)
+	}
+	packageOnly.Version = "1.0.0"
+	return writeDescriptor("package-only", &packageOnly)
+}
+
+func publishImage(name string, files imageFiles) error {
 	raw := []byte(`schemaVersion: "3"
 kind: workload
 provides: [openssl@3.5.7]
@@ -73,11 +115,6 @@ providesFrom:
 	if err != nil {
 		return err
 	}
-	files := imageFiles{fstest.MapFS{
-		"var/lib/dpkg/status":         {Data: []byte("Package: bash\nStatus: install ok installed\nVersion: 5.2.37-2\n")},
-		"var/lib/dpkg/info/bash.list": {Data: []byte("/usr/bin/sh\n")},
-		"usr/bin/sh":                  {Data: []byte("executable"), Mode: 0o755},
-	}}
 	platform := spec.PlatformFiles{Platform: "linux/amd64", Files: files}
 	commands, err := spec.DiscoverCommandProvides(context.Background(), []spec.CommandPlatform{{
 		PlatformFiles: platform, Path: "/usr/bin", Root: spec.ImageEntry{Dir: true, Mode: fs.ModeDir | 0o755},
@@ -103,7 +140,33 @@ providesFrom:
 	}
 	d.Provides = append(d.Provides, aliases...)
 	d.Provides = append(d.Provides, commands.Provides...)
+	for _, db := range spec.PackageDatabases() {
+		body, present, err := files.ReadFile(context.Background(), db.Path)
+		if err != nil {
+			return err
+		}
+		if !present {
+			continue
+		}
+		packages, err := db.Read(bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		d.Provides = append(d.Provides, db.DerivedProvides([][]spec.Package{packages})...)
+	}
+	return writeDescriptor(name, d)
+}
+
+func writeDescriptor(name string, d *spec.Descriptor) error {
 	yamlBody, err := yaml.Marshal(d)
+	if err != nil {
+		return err
+	}
+	yamlBody, err = spec.WithInferredVersion(yamlBody)
+	if err != nil {
+		return err
+	}
+	d, err = spec.Decode(yamlBody)
 	if err != nil {
 		return err
 	}
@@ -111,8 +174,8 @@ providesFrom:
 	if err != nil {
 		return err
 	}
-	for name, body := range map[string][]byte{"published.yaml": yamlBody, "published.json": jsonBody} {
-		if err := os.WriteFile(filepath.Join(os.Args[1], name), body, 0o600); err != nil {
+	for suffix, body := range map[string][]byte{"yaml": yamlBody, "json": jsonBody} {
+		if err := os.WriteFile(filepath.Join(os.Args[1], name+"."+suffix), body, 0o600); err != nil {
 			return err
 		}
 	}

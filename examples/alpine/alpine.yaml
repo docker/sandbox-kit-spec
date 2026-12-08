@@ -14,6 +14,8 @@ version: "3.24.0"
 
 # No authored provides. Package inventory is read from the apk database at
 # publish and stated as apk/<package>@<version> (§9.6).
+# Each accepted package also gets com.docker.kit.apk/<package>@<version>;
+# keeping both names lets existing package requirements keep matching.
 
 capabilities:
   # This workload is an agent sandbox: the host launches the agent rather

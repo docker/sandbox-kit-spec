@@ -55,7 +55,10 @@ func derivedProvides(ctx context.Context, refs []gwclient.Reference) ([]string, 
 			}
 			listings = append(listings, packages)
 		}
-		out = append(out, spec.DerivedProvides(db.Namespace, listings)...)
+		// Both namespace spellings come from the same intersection, so
+		// retaining the compatibility name cannot advertise a package
+		// the preferred name omits, or a different version of it.
+		out = append(out, db.DerivedProvides(listings)...)
 	}
 	return out, nil
 }
