@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+  serve)
+    shift
+    # Lock before configuration and the upstream constructor opens SQLite.
+    # A rejected duplicate must not replace a running gateway's configuration
+    # or repair its active turns. The helper shares the argument parser.
+    lock=$(/opt/ahp/bin/node /opt/ahp/scripts/discover.mjs lock-path "$@")
+    exec /opt/ahp/bin/flock --nonblock --no-fork --verbose --conflict-exit-code 73 \
+      "$lock" /usr/local/bin/ahp-gateway _serve "$@"
+    ;;
+  _serve)
+    shift
+    # The upstream CLI owns its children and shutdown handlers. Replacing
+    # this shell lets sandbox signals reach it without a second supervisor.
+    config=$(/opt/ahp/bin/node /opt/ahp/scripts/discover.mjs prepare "$@")
+    cd "${WORKSPACE_DIR:-.}"
+    exec /opt/ahp/bin/node \
+      /opt/ahp/node_modules/ahp-acp-gateway/dist/src/cli.js --config "$config"
+    ;;
+  *) exec /opt/ahp/bin/node /opt/ahp/scripts/discover.mjs "$@" ;;
+esac
