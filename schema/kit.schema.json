@@ -59,13 +59,13 @@
       "items": {
         "type": "string"
       },
-      "description": "Capabilities this kit offers, optionally versioned as name@version. Nothing an author offers is provided implicitly. Bare names normalize into the default namespace (gh IS com.docker.kit/gh, like debian is docker.io/library/debian); third parties qualify under their own namespace, which never matches the bare form. The com.docker.kit.cmd/ namespace names executable availability and may be authored explicitly; it never matches a bare name. The deb/ and apk/ namespaces are reserved: publishing fills them from the package databases in a workload's content, one entry per installed package, so do not author them."
+      "description": "Capabilities this kit offers, optionally versioned as name@version. Nothing an author offers is provided implicitly. Bare names normalize into the default namespace (gh IS com.docker.kit/gh, like debian is docker.io/library/debian); third parties qualify under their own namespace, which never matches the bare form. The com.docker.kit.cmd/ namespace names executable availability and may be authored explicitly; it never matches a bare name. The com.docker.kit.deb/ and com.docker.kit.apk/ namespaces and their legacy deb/ and apk/ spellings are reserved for package inventory, so do not author them. Publishing emits both spellings at the same package version to preserve existing requirements. Names remain literal; a new namespaced requirement needs a provider that publishes that spelling."
     },
     "providesFrom": {
       "type": "object",
       "propertyNames": {
         "not": {
-          "pattern": "^(deb|apk)/"
+          "pattern": "^(deb|apk|com\\.docker\\.kit\\.deb|com\\.docker\\.kit\\.apk)/"
         }
       },
       "additionalProperties": {

@@ -748,7 +748,7 @@ func TestMergedSetDeclarationsAllowDerivedIntersection(t *testing.T) {
 }
 
 func TestMergedSetDeclarationsRejectUnsupportedDerivedProvides(t *testing.T) {
-	for _, namespace := range []string{"deb", "apk"} {
+	for _, namespace := range []string{"deb", "apk", "com.docker.kit.deb", "com.docker.kit.apk"} {
 		t.Run(namespace, func(t *testing.T) {
 			kits := []spec.Contribution{{Reference: "shell", Descriptor: &spec.Descriptor{
 				Provides: []string{"shell@1.0", " \t" + namespace + "/common@5.2.37 \t", namespace + "/omitted@1.0"},
@@ -1031,10 +1031,172 @@ func derivedWorkload(t *testing.T, provides []string, installed map[string]strin
 
 func TestDerivedProvidesMatchingTheDatabaseReportsNothing(t *testing.T) {
 	a := derivedWorkload(t,
-		[]string{`"deb/bash@5.2.37"`, `"deb/libstdc++6@14.2.0"`},
+		[]string{`"deb/bash@5.2.37"`, `"com.docker.kit.deb/bash@5.2.37"`, `"deb/libstdc++6@14.2.0"`, `"com.docker.kit.deb/libstdc++6@14.2.0"`},
 		map[string]string{"bash": "5.2.37-2+dhi1", "libstdc++6": "14.2.0-19+dhi0"})
 
 	require.NotContains(t, findings(t, a), "derived-provides")
+}
+
+func TestPreferredPackageProvidesNeedTheirDatabaseAndCompatibilityName(t *testing.T) {
+	for _, db := range []struct {
+		legacy, preferred, path, body string
+	}{
+		{"deb", "com.docker.kit.deb", spec.DpkgStatusPath, "Package: tool\nStatus: install ok installed\nVersion: 1:1.2.3-7\n"},
+		{"apk", "com.docker.kit.apk", spec.ApkInstalledPath, "P:tool\nV:1.2.3-r7\n"},
+	} {
+		t.Run(db.legacy, func(t *testing.T) {
+			for _, tc := range []struct {
+				name     string
+				provides []string
+				missing  bool
+				want     string
+			}{
+				{name: "paired", provides: []string{db.legacy + "/tool@1.2.3", db.preferred + "/tool@1.2.3"}},
+				{name: "historical", provides: []string{db.legacy + "/tool@1.2.3"}},
+				{name: "compatibility missing", provides: []string{db.preferred + "/tool@1.2.3"}, want: "compatibility provide"},
+				{name: "compatibility version differs", provides: []string{db.legacy + "/tool@1.2.2", db.preferred + "/tool@1.2.3"}, want: "compatibility provide"},
+				{name: "package missing", provides: []string{db.legacy + "/ghost@1.2.3", db.preferred + "/ghost@1.2.3"}, want: "records as installed"},
+				{name: "version differs", provides: []string{db.legacy + "/tool@9.0", db.preferred + "/tool@9.0"}, want: "whose published version is 1.2.3"},
+				{name: "database missing", provides: []string{db.legacy + "/tool@1.2.3", db.preferred + "/tool@1.2.3"}, missing: true, want: db.path},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					quoted := make([]string, len(tc.provides))
+					for i, entry := range tc.provides {
+						quoted[i] = fmt.Sprintf("%q", entry)
+					}
+					a := derivedWorkload(t, quoted, nil)
+					delete(a.files, spec.DpkgStatusPath)
+					if !tc.missing {
+						a.files[db.path] = []byte(db.body)
+					}
+					rep, err := Run(t.Context(), a)
+					require.NoError(t, err)
+					var details []string
+					for _, finding := range rep.Findings {
+						if finding.Check == "derived-provides" {
+							require.Equal(t, report.Fail, finding.Severity)
+							details = append(details, finding.Detail)
+						}
+					}
+					if tc.want == "" {
+						require.Empty(t, details)
+						return
+					}
+					require.Contains(t, strings.Join(details, "\n"), tc.want)
+				})
+			}
+		})
+	}
+}
+
+// A new publisher promises equal inventories, while historical publications
+// and sets intersecting historical and new members may retain legacy names.
+func TestPackageNamespaceInventoriesAgreeOutsideMergedSets(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		other := "apk"
+		if namespace == "apk" {
+			other = "deb"
+		}
+		legacyTool := namespace + "/tool@1.2.3"
+		preferredTool := "com.docker.kit." + legacyTool
+		legacyExtra := namespace + "/extra@2.0"
+		for _, tc := range []struct {
+			name     string
+			provides []string
+			unpaired string
+		}{
+			{name: "historical", provides: []string{legacyTool, legacyExtra}},
+			{name: "paired", provides: []string{legacyTool, preferredTool, legacyExtra, "com.docker.kit." + legacyExtra}},
+			{name: "preferred missing", provides: []string{legacyTool, preferredTool, legacyExtra}, unpaired: legacyExtra},
+			{name: "other database preferred missing", provides: []string{legacyTool, preferredTool, other + "/extra@2.0"}, unpaired: other + "/extra@2.0"},
+		} {
+			for _, merged := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/merged=%t", namespace, tc.name, merged), func(t *testing.T) {
+					quoted := make([]string, len(tc.provides))
+					for i, entry := range tc.provides {
+						quoted[i] = fmt.Sprintf("%q", entry)
+					}
+					a := derivedWorkload(t, quoted, map[string]string{"tool": "1.2.3-7", "extra": "2.0-1", "omitted": "3.0-1"})
+					a.files[spec.ApkInstalledPath] = []byte("P:tool\nV:1.2.3-r7\n\nP:extra\nV:2.0-r1\n\nP:omitted\nV:3.0-r1\n")
+					if merged {
+						d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+						require.NoError(t, err)
+						d.Kits = []spec.Kit{{Ref: "reg.io/shell:1", Digest: "sha256:" + strings.Repeat("a", 64)}}
+						raw, err := json.Marshal(d)
+						require.NoError(t, err)
+						a.annotations[spec.AnnotationDescriptor] = string(raw)
+					}
+					got, present := findings(t, a)["derived-provides"]
+					switch {
+					case merged:
+						require.True(t, present)
+						require.Equal(t, report.Skip, got.Severity)
+					case tc.unpaired != "":
+						require.True(t, present)
+						require.Equal(t, report.Fail, got.Severity)
+						require.Contains(t, got.Detail, tc.unpaired)
+						require.Contains(t, got.Detail, "namespaced provide")
+					default:
+						require.False(t, present, "%+v", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestPreferredPackageProvidesAreWorkloadOnly(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		for _, merged := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/merged=%t", namespace, merged), func(t *testing.T) {
+				a := derivedWorkload(t, []string{
+					fmt.Sprintf("%q", namespace+"/tool@1.2.3"),
+					fmt.Sprintf("%q", "com.docker.kit."+namespace+"/tool@1.2.3"),
+				}, nil)
+				d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+				require.NoError(t, err)
+				d.Kind = spec.KindMixin
+				if merged {
+					d.Kits = []spec.Kit{{Ref: "reg.io/tool:1", Digest: "sha256:" + strings.Repeat("a", 64)}}
+				}
+				raw, err := json.Marshal(d)
+				require.NoError(t, err)
+				a.annotations[spec.AnnotationDescriptor] = string(raw)
+				got := findings(t, a)["derived-provides"]
+				require.Equal(t, report.Fail, got.Severity)
+				require.Contains(t, got.Detail, "only a workload")
+			})
+		}
+	}
+}
+
+// Set validation cannot re-read the member's original filesystem, but
+// it can still reject a preferred name whose compatibility peer vanished.
+func TestMergedSetsRetainPackageCompatibilityNames(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		t.Run(namespace, func(t *testing.T) {
+			for _, paired := range []bool{false, true} {
+				provides := []string{fmt.Sprintf("%q", "com.docker.kit."+namespace+"/tool@1.2.3")}
+				if paired {
+					provides = append(provides, fmt.Sprintf("%q", namespace+"/tool@1.2.3"))
+				}
+				a := derivedWorkload(t, provides, nil)
+				d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+				require.NoError(t, err)
+				d.Kits = []spec.Kit{{Ref: "reg.io/shell:1", Digest: "sha256:" + strings.Repeat("a", 64)}}
+				raw, err := json.Marshal(d)
+				require.NoError(t, err)
+				a.annotations[spec.AnnotationDescriptor] = string(raw)
+				got := findings(t, a)["derived-provides"]
+				if paired {
+					require.Equal(t, report.Skip, got.Severity)
+				} else {
+					require.Equal(t, report.Fail, got.Severity)
+					require.Contains(t, got.Detail, "compatibility provide")
+				}
+			}
+		})
+	}
 }
 
 // A package the database does not record as installed means the entry
@@ -1608,4 +1770,101 @@ func TestListedKitValidationFindingsNameItsSource(t *testing.T) {
 	require.Equal(t, report.Fail, finding.Severity)
 	require.Contains(t, finding.Detail, ref+" (published descriptor):3:10: iconUrl:")
 	require.Contains(t, finding.Detail, "\n3 | iconUrl: http://example.com\n  |          ^")
+}
+
+func TestNamespacedPackagesRequireAnInferredKitVersionToBeExplicit(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		for _, tc := range []struct {
+			name       string
+			namespaced bool
+			explicit   bool
+			ambiguous  bool
+			merged     bool
+			wantFail   bool
+		}{
+			{name: "historical"},
+			{name: "inferred", namespaced: true, wantFail: true},
+			{name: "explicit", namespaced: true, explicit: true},
+			{name: "ambiguous", namespaced: true, ambiguous: true},
+			{name: "merged inferred", namespaced: true, merged: true, wantFail: true},
+			{name: "merged explicit", namespaced: true, explicit: true, merged: true},
+		} {
+			t.Run(namespace+"/"+tc.name, func(t *testing.T) {
+				a := derivedWorkload(t, []string{`"shell@1.0.0"`, fmt.Sprintf("%q", namespace+"/bash@5.2.37")}, map[string]string{"bash": "5.2.37-2"})
+				if namespace == "apk" {
+					delete(a.files, spec.DpkgStatusPath)
+					a.files[spec.ApkInstalledPath] = []byte("P:bash\nV:5.2.37-r1\n")
+				}
+				d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+				require.NoError(t, err)
+				if !tc.explicit {
+					d.Version = ""
+				}
+				if tc.namespaced {
+					d.Provides = append(d.Provides, "com.docker.kit."+namespace+"/bash@5.2.37")
+				}
+				if tc.ambiguous {
+					d.Provides = append(d.Provides, "another@2.0.0")
+				}
+				if tc.merged {
+					d.Kits = []spec.Kit{{Ref: "reg.io/shell:1", Digest: "sha256:" + strings.Repeat("a", 64)}}
+				}
+				raw, err := json.Marshal(d)
+				require.NoError(t, err)
+				a.annotations[spec.AnnotationDescriptor] = string(raw)
+				got, found := findings(t, a)["derived-provides"]
+				if tc.wantFail {
+					require.True(t, found)
+					require.Equal(t, report.Fail, got.Severity)
+					require.Contains(t, got.Detail, "stated explicitly in version")
+				} else if found {
+					require.Equal(t, report.Skip, got.Severity)
+				}
+			})
+		}
+	}
+}
+
+func TestNamespacedPackagesDoNotInventAKitVersionFromInventory(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		for _, tc := range []struct {
+			name     string
+			packages map[string]string
+			version  string
+			wantFail bool
+		}{
+			{name: "single package", packages: map[string]string{"bash": "5.2.37"}, wantFail: true},
+			{name: "same package versions", packages: map[string]string{"bash": "5.2.37", "other": "5.2.37"}, wantFail: true},
+			{name: "different package versions", packages: map[string]string{"bash": "5.2.37", "other": "2.0.0"}},
+			{name: "explicit kit version", packages: map[string]string{"bash": "5.2.37"}, version: "1.0.0"},
+		} {
+			t.Run(namespace+"/"+tc.name, func(t *testing.T) {
+				var provides []string
+				var apk strings.Builder
+				for name, version := range tc.packages {
+					provides = append(provides, fmt.Sprintf("%q", namespace+"/"+name+"@"+version), fmt.Sprintf("%q", "com.docker.kit."+namespace+"/"+name+"@"+version))
+					fmt.Fprintf(&apk, "P:%s\nV:%s-r1\n\n", name, version)
+				}
+				a := derivedWorkload(t, provides, tc.packages)
+				if namespace == "apk" {
+					delete(a.files, spec.DpkgStatusPath)
+					a.files[spec.ApkInstalledPath] = []byte(apk.String())
+				}
+				d, err := spec.Decode([]byte(a.annotations[spec.AnnotationDescriptor]))
+				require.NoError(t, err)
+				d.Version = tc.version
+				raw, err := json.Marshal(d)
+				require.NoError(t, err)
+				a.annotations[spec.AnnotationDescriptor] = string(raw)
+				finding, found := findings(t, a)["derived-provides"]
+				if tc.wantFail {
+					require.True(t, found)
+					require.Equal(t, report.Fail, finding.Severity)
+					require.Contains(t, finding.Detail, "kit version stated explicitly in version")
+				} else {
+					require.False(t, found, "%s", finding)
+				}
+			})
+		}
+	}
 }

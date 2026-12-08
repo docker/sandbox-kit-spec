@@ -85,7 +85,7 @@ displayName: E2E Extra
 kind: mixin
 version: "2.0.0"
 provides: ["e2e-extra@2.0.0"]
-requires: ["e2e-base >= 1.0.0"]
+requires: ["e2e-base >= 1.0.0", "deb/e2e-pkg >= 2.3", "com.docker.kit.deb/e2e-pkg >= 2.3"]
 licenses: [MIT]
 args:
   flavor:
@@ -146,7 +146,7 @@ kits:
 	baseRaw := e.manifest(registry, "sbx-kit-base", "1.0.0").Annotations[spec.AnnotationDescriptor]
 	baseDescriptor, err := spec.Decode([]byte(baseRaw))
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"e2e-base@1.0.0", "deb/e2e-pkg@2.3.4"}, baseDescriptor.Provides,
+	require.ElementsMatch(t, []string{"e2e-base@1.0.0", "deb/e2e-pkg@2.3.4", "com.docker.kit.deb/e2e-pkg@2.3.4"}, baseDescriptor.Provides,
 		"a workload states what its own package database records")
 
 	manifest := e.manifest(registry, "sbx-kit-team", "3.0.0")
@@ -164,7 +164,7 @@ kits:
 	// read the merged filesystem and append a second copy of everything
 	// the base already contributed (§9.6: a set carries, never re-derives).
 	require.ElementsMatch(t,
-		[]string{"e2e-base@1.0.0", "e2e-extra@2.0.0", "e2e-team@3.0.0", "deb/e2e-pkg@2.3.4"},
+		[]string{"e2e-base@1.0.0", "e2e-extra@2.0.0", "e2e-team@3.0.0", "deb/e2e-pkg@2.3.4", "com.docker.kit.deb/e2e-pkg@2.3.4"},
 		d.Provides, "a set carries its kits' derived entries through, exactly once")
 	require.Empty(t, d.Requires, "the set answers e2e-base itself, so the merged kit does not require it")
 	require.Equal(t, []string{"Apache-2.0", "BSD-3-Clause", "MIT"}, d.Licenses)
@@ -357,6 +357,7 @@ build: |
 		d, err := spec.Decode([]byte(raw))
 		require.NoError(t, err)
 		require.Contains(t, d.Provides, "deb/"+arch+"-only@1.0")
+		require.Contains(t, d.Provides, "com.docker.kit.deb/"+arch+"-only@1.0")
 	}
 	e.run("docker", "buildx", "imagetools", "create", "--tag", baseRef+":1.0.0", baseRef+":amd64", baseRef+":arm64")
 
@@ -381,7 +382,7 @@ kits:
 		require.Equal(t, first, raw, "both platform manifests publish the same descriptor")
 		d, err := spec.Decode([]byte(raw))
 		require.NoError(t, err)
-		require.ElementsMatch(t, []string{"e2e-platform@1.0.0", "deb/common@1.0"}, d.Provides)
+		require.ElementsMatch(t, []string{"e2e-platform@1.0.0", "deb/common@1.0", "com.docker.kit.deb/common@1.0"}, d.Provides)
 		report, err := tckkit.Run(t.Context(), artifact)
 		require.NoError(t, err)
 		require.NoError(t, report.Err(), "the published set conforms:\n%s", report)
@@ -396,20 +397,21 @@ kits:
 	for _, artifact := range artifacts {
 		d, err := spec.Decode([]byte(artifact.Annotations()[spec.AnnotationDescriptor]))
 		require.NoError(t, err)
-		require.ElementsMatch(t, []string{"e2e-platform@1.0.0", "deb/common@1.0"}, d.Provides)
+		require.ElementsMatch(t, []string{"e2e-platform@1.0.0", "deb/common@1.0", "com.docker.kit.deb/common@1.0"}, d.Provides)
 	}
 
 	e.publish(dir, "platform-set", registry+"/sbx-kit-platform-set:single", setDescriptor, nil, "--platform=linux/arm64")
 	d, err := spec.Decode([]byte(e.manifest(registry, "sbx-kit-platform-set", "single").Annotations[spec.AnnotationDescriptor]))
 	require.NoError(t, err)
 	require.Contains(t, d.Provides, "deb/arm64-only@1.0", "a single-platform set keeps its platform's inventory")
+	require.Contains(t, d.Provides, "com.docker.kit.deb/arm64-only@1.0", "a single-platform set keeps both package spellings")
 
 	// An optional integration on a dropped package remains external,
 	// rather than being satisfied on just the platform that carries it.
 	e.publish(dir, "platform-extra", registry+"/sbx-kit-platform-extra:1.0.0", `# syntax=`+frontend+`
 schemaVersion: "3"
 kind: mixin
-integrates: ["deb/arm64-only >= 1.0"]
+integrates: ["deb/arm64-only >= 1.0", "com.docker.kit.deb/arm64-only >= 1.0"]
 `, nil)
 	setDescriptor += "  - ref: " + registry + "/sbx-kit-platform-extra:1.0.0\n"
 	e.publish(dir, "platform-set", registry+"/sbx-kit-platform-set:integration", setDescriptor, nil, "--platform=linux/amd64,linux/arm64")
@@ -419,7 +421,7 @@ integrates: ["deb/arm64-only >= 1.0"]
 	for _, artifact := range artifacts {
 		d, err := spec.Decode([]byte(artifact.Annotations()[spec.AnnotationDescriptor]))
 		require.NoError(t, err)
-		require.Equal(t, []string{"deb/arm64-only >= 1.0"}, d.Integrates)
+		require.Equal(t, []string{"deb/arm64-only >= 1.0", "com.docker.kit.deb/arm64-only >= 1.0"}, d.Integrates)
 		report, err := tckkit.Run(t.Context(), artifact)
 		require.NoError(t, err)
 		require.NoError(t, report.Err(), "the retained integration conforms:\n%s", report)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -208,4 +209,40 @@ capabilities:
 	require.NoError(t, err)
 	require.Equal(t, []string{"agent@1.0.0", "deb/bash@5.2.37"}, pd.Provides)
 	require.Equal(t, map[string]any{"provides": []any{"agent@1.0.0"}}, pd.Capabilities[0].Config)
+}
+
+func TestPackageVocabularyPreservesInferredVersionForBothPublicationPaths(t *testing.T) {
+	for _, provenance := range []string{"", "kits: [{ref: reg.io/shell:1, digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}]\n"} {
+		t.Run(provenance, func(t *testing.T) {
+			for _, inventory := range []string{"deb/bash@5.2.37", "com.docker.kit.deb/bash@5.2.37", "com.docker.kit.apk/bash@5.2.37"} {
+				raw := []byte("schemaVersion: \"3\"\nkind: workload\n" + provenance + "# Keep the version rationale.\nprovides: [shell@1.0.0, " + inventory + "]\n")
+				d, err := spec.Decode(raw)
+				require.NoError(t, err)
+				out, pd, err := withInferredPackageVersion(raw, d)
+				require.NoError(t, err)
+				staged, err := spec.Decode(out)
+				require.NoError(t, err)
+				require.Equal(t, pd, staged)
+				require.Equal(t, spec.OCIAnnotations(d), spec.OCIAnnotations(pd))
+				require.Contains(t, string(out), "# Keep the version rationale.")
+				if inventory == "deb/bash@5.2.37" {
+					require.Equal(t, raw, out)
+					require.Empty(t, pd.Version)
+				} else {
+					require.Equal(t, "1.0.0", pd.Version)
+				}
+			}
+		})
+	}
+}
+
+func TestMaterializedPackageVersionStillFitsTheStagedDescriptorBudget(t *testing.T) {
+	base := "schemaVersion: \"3\"\nkind: workload\nprovides: [shell@1.0.0, com.docker.kit.deb/bash@5.2.37]\n"
+	raw := []byte(base + "#" + strings.Repeat("x", spec.SizeErrorBytes-len(base)-2) + "\n")
+	d, err := spec.Decode(raw)
+	require.NoError(t, err)
+	_, err = spec.ValidatePublished(raw, d)
+	require.NoError(t, err)
+	_, _, err = withInferredPackageVersion(raw, d)
+	require.ErrorIs(t, err, spec.ErrDescriptorTooLarge)
 }

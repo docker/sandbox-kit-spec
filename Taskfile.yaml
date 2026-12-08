@@ -192,7 +192,7 @@ tasks:
       - sh scripts/check-library-deps.sh
 
   test:consumer:
-    desc: Test consumer dependencies and published commands with released readers
+    desc: Test consumer dependencies and published relations with released readers
     cmds:
       - sh scripts/test-library-consumer.sh
       - sh scripts/test-command-reader-compat.sh

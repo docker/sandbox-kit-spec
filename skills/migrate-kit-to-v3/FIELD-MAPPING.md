@@ -189,11 +189,17 @@ uid 1000) and declare the rest.
 
 What makes this expressible is **derived provides** (§9.6): publishing a
 `kind: workload` kit reads `/var/lib/dpkg/status` (or apk's database) out of the
-built content and states one provide per installed package under `deb/` or
-`apk/`, at the upstream version with epochs and Debian revisions stripped. So a
-workload on `dhi.io/sbx-templates:*` offers `deb/apt`, `deb/jq`,
-`deb/docker-ce`, `deb/git` and hundreds more with nobody authoring them, and a
-mixin may require those names.
+built content and states each installed package under
+`com.docker.kit.deb/` or `com.docker.kit.apk/`, at the upstream version
+with epochs and distribution revisions stripped. It also retains matching
+`deb/` and `apk/` entries throughout schema 3 for existing consumers. A
+Debian workload can publish both `com.docker.kit.deb/apt` and `deb/apt`
+with nobody authoring either provide. The spellings match literally, so
+verify that a provider publishes the namespaced entry before migrating a
+requirement. Older publications with only legacy entries remain valid.
+Publishing records an inferred Kit version explicitly for released
+readers. If only the older projection infers a package version, state the
+Kit's own `version:` before publishing. The publisher refuses to guess it.
 
 A `deb/` name is the distribution's, so it is only as stable as the package:
 `deb/python-3.14` is gone when the base moves to 3.15, and no Alpine workload
@@ -202,12 +208,26 @@ provides it. Where the workload states a tool under a name of its own with
 instead. For executable dependencies use `com.docker.kit.cmd/<basename>`
 from explicit `provides`, `providesFrom`, or opt-in command discovery
 (§9.8). For example, `com.docker.kit.cmd/jq` works across Debian, Alpine
-and Wolfi providers. Keep `deb/` for a dependency on an installed Debian
-package itself. A bare library contract such as `openssl` stays explicit;
+and Wolfi providers. Use `com.docker.kit.deb/` for a dependency on an
+installed Debian package itself once the provider publishes that spelling.
+A bare library contract such as `openssl` stays explicit;
 `com.docker.kit.cmd/openssl` only names the executable. These command names
 use the existing reverse-DNS grammar in runtime readers. Publish providers
 before migrating consumers, and validate the full published descriptors
 with released readers.
+When republishing a set with an older frontend, state its `version:`
+explicitly. Those frontends count dotted package entries as authored
+versions, which can suppress an inferred OCI version annotation.
+If an index combines independent native builds, reconcile the dotted
+package inventory across all target manifests or use an updated set
+frontend. Older set frontends require identical dotted inventories.
+
+Validate sets that intersect dotted entries with an updated TCK. The
+`m.13` and `m.14` TCKs treat dotted entries as authored declarations, so
+their `merged-set-declarations` check rejects a set that drops one a
+selected member manifest publishes. For those TCKs, publish each member's
+common paired package inventory in every target manifest before building
+sets. Setting the set's `version:` does not change this declaration check.
 
 **On a multi-platform workload the set is an intersection, not a union.** §9.6
 states an entry only where every published platform agrees on the normalized
@@ -234,9 +254,11 @@ requires: ["claude", "com.docker.kit.cmd/jq >= 1.7", "openssl >= 3.5"]
 
 Three things to keep straight:
 
-- **Requiring a `deb/` name is fine; authoring one as a provide is refused.**
-  `provides: ["deb/apt"]` fails the build — §5.1 reserves the namespace for
-  publishing to fill — and that check is authored-form only, so
+- **Package inventory provides are derived.** Requiring a package name is
+  valid, but authoring `provides: ["com.docker.kit.deb/apt"]` or
+  `provides: ["deb/apt"]` fails the build. The same restriction applies to
+  both APK namespaces and to `providesFrom`. §5.1 reserves these names for
+  publishing to fill, and that check is authored-form only, so
   `spec.ValidateRaw` does not catch it and only the build tells you.
 - **Verify the package is really in the database.** Two different things stop a
   name existing, and node happens to hit both. §9.6 drops a package whose

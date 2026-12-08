@@ -26,7 +26,7 @@ for release in v3.0.0-m.13 v3.0.0-m.14; do
       printf 'released reader must use %s without a replacement; selected %s\n' "$release" "$selected" >&2
       exit 1
     fi
-    printf 'Checking published commands with reader %s\n' "$release"
+    printf 'Checking published commands and package namespaces with reader %s\n' "$release"
     KIT_READER_DESCRIPTOR_DIR="$compat_dir/descriptors" go test -mod=readonly -v ./...
   )
 done

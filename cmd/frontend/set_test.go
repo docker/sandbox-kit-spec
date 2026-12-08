@@ -237,6 +237,64 @@ func TestSetSinglePlatformRetainsDerivedProvides(t *testing.T) {
 	intersectDerivedProvides(nil)
 }
 
+func TestSetIntersectsPreferredAndCompatibilityPackageNames(t *testing.T) {
+	for _, namespace := range []string{"deb", "apk"} {
+		t.Run(namespace, func(t *testing.T) {
+			preferred := "com.docker.kit." + namespace
+			pair := func(name, version string) []string {
+				return []string{namespace + "/" + name + "@" + version, preferred + "/" + name + "@" + version}
+			}
+			first := &spec.Descriptor{Kind: spec.KindWorkload, Provides: []string{"shell@1.0", "com.docker.kit.cmd/sh@5.2"}}
+			first.Provides = append(first.Provides, pair("common", "5.2")...)
+			first.Provides = append(first.Provides, pair("moved", "1.0")...)
+			first.Provides = append(first.Provides, pair("only-here", "1.0")...)
+			second := &spec.Descriptor{Kind: spec.KindWorkload, Provides: []string{"shell@1.0", "com.docker.kit.cmd/sh@5.2"}}
+			second.Provides = append(second.Provides, pair("common", "5.2")...)
+			second.Provides = append(second.Provides, pair("moved", "2.0")...)
+			kits := [][]resolvedKit{{{reference: "shell", descriptor: first}}, {{reference: "shell", descriptor: second}}}
+			intersectDerivedProvides(kits)
+			for _, platform := range kits {
+				require.ElementsMatch(t, append([]string{"shell@1.0", "com.docker.kit.cmd/sh@5.2"}, pair("common", "5.2")...), platform[0].descriptor.Provides)
+				consumer := resolved("consumer", spec.KindMixin, ocispecs.ImageConfig{})
+				consumer.descriptor.Requires = []string{namespace + "/common >= 5.0", preferred + "/common >= 5.0"}
+				_, err := orderKits(append(platform, consumer), &spec.Descriptor{})
+				require.NoError(t, err, "both spellings of a common package can satisfy dependencies")
+				for _, missing := range []string{namespace + "/only-here", preferred + "/only-here", namespace + "/moved", preferred + "/moved"} {
+					consumer.descriptor.Requires = []string{missing + " >= 1.0"}
+					_, err := orderKits(append(platform, consumer), &spec.Descriptor{})
+					require.Error(t, err, "neither spelling may satisfy a dependency omitted by the intersection")
+				}
+			}
+			require.NoError(t, sameDeclarations(kits[0][0].descriptor, kits[1][0].descriptor))
+			require.Contains(t, first.Provides, preferred+"/only-here@1.0", "published source descriptors stay intact")
+
+			// Independently published native images may straddle the
+			// namespace migration. Carry only the names they both offer.
+			legacyOnly := *second
+			legacyOnly.Provides = nil
+			for _, entry := range second.Provides {
+				if !strings.HasPrefix(entry, preferred+"/") {
+					legacyOnly.Provides = append(legacyOnly.Provides, entry)
+				}
+			}
+			kits = [][]resolvedKit{{{reference: "shell", descriptor: first}}, {{reference: "shell", descriptor: &legacyOnly}}}
+			intersectDerivedProvides(kits)
+			for _, platform := range kits {
+				require.Contains(t, platform[0].descriptor.Provides, namespace+"/common@5.2")
+				require.NotContains(t, platform[0].descriptor.Provides, preferred+"/common@5.2")
+				consumer := resolved("consumer", spec.KindMixin, ocispecs.ImageConfig{})
+				consumer.descriptor.Requires = []string{namespace + "/common >= 5.0"}
+				_, err := orderKits(append(platform, consumer), &spec.Descriptor{})
+				require.NoError(t, err, "legacy consumers still resolve across publisher generations")
+				consumer.descriptor.Requires = []string{preferred + "/common >= 5.0"}
+				_, err = orderKits(append(platform, consumer), &spec.Descriptor{})
+				require.Error(t, err, "new requirements cannot match a historical platform's missing name")
+			}
+			require.NoError(t, sameDeclarations(kits[0][0].descriptor, kits[1][0].descriptor))
+		})
+	}
+}
+
 // The merged descriptor stages as YAML like any other kit's sources, and
 // carries only the fields the merge actually set.
 func TestMarshalDescriptorYAML(t *testing.T) {
