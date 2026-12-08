@@ -17,6 +17,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       break;
     case 'session/prompt': {
       const observed = { prompt: request.params.prompt, cwd: process.cwd(), env: process.env.FIXTURE_VALUE,
+        persistent: process.env.FIXTURE_PERSISTENT,
         argv: process.argv.slice(2), pid: process.pid };
       if (process.env.FIXTURE_REPORT) writeFileSync(process.env.FIXTURE_REPORT, JSON.stringify(observed));
       send({ method: 'session/update', params: {

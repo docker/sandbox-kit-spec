@@ -39,6 +39,56 @@ test('composed provides, publication wrappers and aliases preserve one canonical
   assert.equal(result.skipped.length, 0);
 });
 
+test('YAML merge keys preserve ACP capabilities, config overrides and environment values', async t => {
+  const root = await fixtures(t, { adapter: `
+provides: [claude, codex]
+capabilities:
+  - &launch
+    type: com.docker.sandbox/acp@1
+    config: &config
+      agent: claude
+      command: [claude-agent-acp]
+      env: &env {SHARED: inherited, OVERRIDE: original}
+  - <<: *launch
+    config:
+      <<: *config
+      agent: codex
+      command: [codex-acp]
+      env:
+        <<: *env
+        OVERRIDE: replaced
+` });
+  const { launches, skipped } = await readInstalled(root);
+  assert.deepEqual(launches.map(launch => launch.agent), ['com.docker.kit/claude', 'com.docker.kit/codex']);
+  assert.deepEqual(launches[1].argv, ['codex-acp']);
+  assert.deepEqual(launches[1].env, { OVERRIDE: 'replaced', SHARED: 'inherited' });
+  assert.deepEqual(skipped, []);
+});
+
+test('null optional lists in unrelated mixins do not prevent discovering installed agents', async t => {
+  const root = await fixtures(t, {
+    empty: 'provides:\ncapabilities:\n',
+    emptyProvides: 'provides: null\n',
+    emptyCapabilities: 'capabilities: null\n',
+    workload: { provides: ['claude'] },
+    adapter: { capabilities: [acp(base)] },
+  });
+  const { launches, skipped } = await readInstalled(root);
+  assert.deepEqual(launches.map(launch => launch.agent), ['com.docker.kit/claude']);
+  assert.deepEqual(skipped, []);
+});
+
+test('provide whitespace normalizes like the spec reader before version parsing', async t => {
+  for (const provide of ['claude ', ' claude@1.2.3', ' com.docker.kit/claude@1.2.3 \t']) {
+    const root = await fixtures(t, {
+      workload: { provides: [provide] }, adapter: { capabilities: [acp(base)] },
+    });
+    const { launches, skipped } = await readInstalled(root);
+    assert.deepEqual(launches.map(launch => launch.agent), ['com.docker.kit/claude'], provide);
+    assert.deepEqual(skipped, []);
+  }
+});
+
 test('metadata uncertainty is diagnostic and unrelated placeholders do not hide concrete ACP', async t => {
   const root = await fixtures(t, {
     workload: { provides: ['claude', '${{ kit.args.agent }}@1'] },

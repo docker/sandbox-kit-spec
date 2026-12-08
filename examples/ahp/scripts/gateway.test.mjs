@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import WebSocket from 'ws';
 import { SUPPORTED_PROTOCOL_VERSIONS, MessageKind } from '@microsoft/agent-host-protocol';
+import { parseDocument } from 'yaml';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const prefix = resolve(here, '..');
@@ -79,8 +80,12 @@ test('authenticated AHP launches only installed ACP commands and preserves works
   const state = join(root, 'state');
   const stopped = join(root, 'child-stopped');
   const report = join(root, 'child-report');
+  const persistent = join(root, 'persistent env.sh');
   await mkdir(join(metadata, 'adapter'), { recursive: true });
   await mkdir(workspace);
+  await writeFile(persistent, 'export WORKSPACE_DIR="$HOME/workspace with spaces"\n' +
+    'export FIXTURE_PERSISTENT="loaded from BASH_ENV"\n' +
+    'export FIXTURE_VALUE="persistent environment"\n');
   const literalArg = 'literal ; $(touch /tmp/ahp-should-never-exist) "quoted"';
   await writeFile(join(metadata, 'adapter/kit.yaml'), JSON.stringify({
     provides: ['test-agent@1.0.0'], capabilities: [{ type: 'com.docker.sandbox/acp@1', config: {
@@ -102,18 +107,32 @@ test('authenticated AHP launches only installed ACP commands and preserves works
       .replaceAll('/usr/local/bin/ahp-gateway', launcher);
     await writeFile(launcher, source, { mode: 0o755 });
   }
+  const descriptor = parseDocument(await readFile(join(prefix, 'ahp.yaml'), 'utf8')).toJS();
+  const startup = descriptor.capabilities.find(capability => capability.type === 'com.docker.sandbox/lifecycle@1').config.startup[0];
+  assert.ok(startup.env.includes('BASH_ENV'));
+  // Hooks inherit only their declared inputs and the platform baseline.
+  // Shell startup settings from the test runner are outside that contract.
+  const inherited = Object.fromEntries([...startup.env, 'PATH', 'HOME', 'HOSTNAME', 'TERM', 'PWD', 'OLDPWD', 'SHLVL', '_']
+    .filter(name => process.env[name] !== undefined).map(name => [name, process.env[name]]));
   let output = '';
   let child;
   const launch = (extra = []) => {
-    const env = { ...process.env, WORKSPACE_DIR: workspace, FIXTURE_VALUE: 'gateway inherited' };
-    const launched = spawn(launcher, ['serve', ...args, ...extra], { env });
+    const env = { ...inherited, HOME: root, BASH_ENV: persistent, WORKSPACE_DIR: undefined,
+      PATH: `${dirname(launcher)}:${process.env.PATH}` };
+    const [executable, ...command] = startup.command;
+    // Socket-backed stdin exercises Bash's remote-shell rc heuristic. The
+    // hook must still load BASH_ENV before the gateway inherits its inputs.
+    const launched = spawn(executable, [...command, ...args, ...extra], { env });
     launched.stdout.on('data', data => { output += data; });
     launched.stderr.on('data', data => { output += data; });
     return launched;
   };
   t.after(() => { if (child?.exitCode === null) child.kill('SIGKILL'); });
   child = launch();
-  await until(() => output.includes('listening on'), 'gateway listener');
+  await until(() => {
+    assert.equal(child.exitCode, null, output);
+    return output.includes('listening on');
+  }, 'gateway listener');
   const token = execFileSync(process.execPath, [helper, 'token', '--state-dir', state], { encoding: 'utf8' }).trim();
   assert.equal((await stat(state)).mode & 0o777, 0o700);
   assert.equal((await stat(join(state, 'token'))).mode & 0o777, 0o600);
@@ -150,6 +169,7 @@ test('authenticated AHP launches only installed ACP commands and preserves works
   assert.deepEqual(observed.argv, [literalArg]);
   assert.equal(observed.cwd, workspace);
   assert.equal(observed.env, 'adapter override');
+  assert.equal(observed.persistent, 'loaded from BASH_ENV');
   assert.deepEqual(observed.prompt, [{ type: 'text', text: 'hello installed adapter' }]);
   const messages = JSON.stringify(client.notifications);
   assert.ok(messages.includes('hello installed adapter'));

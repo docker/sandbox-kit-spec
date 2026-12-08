@@ -37,6 +37,7 @@ FROM dhi.io/debian-base:trixie-dev AS test
 USER root
 COPY --from=overlay / /
 COPY scripts/*.test.mjs scripts/fake-acp.mjs /opt/ahp/scripts/
+COPY ahp.yaml /opt/ahp/ahp.yaml
 RUN ! command -v node \
  && mkdir -p /home/agent \
  && chown 1000:1000 /home/agent
