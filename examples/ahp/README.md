@@ -37,6 +37,7 @@ Create a fresh sandbox with the published mixins:
 
 ```sh
 sbx --cloud run --detach --name ahp-demo \
+  --ttl 1h --on-timeout restart \
   --kit registry.example.com/you/claude-acp:0.99.1 \
   --kit registry.example.com/you/ahp:0.2.2 \
   --kit-arg ahp.exposure=tls-proxy sbx/claude
@@ -116,8 +117,36 @@ their ordinary session-based auto-stop policy may stop the sandbox.
 An AHP WebSocket connection alone does not guarantee that the runtime
 counts it as an attached session. Use your runtime's lifetime controls
 or keep an `sbx exec` session attached when needed.
-Explicit stop, removal, and the cloud runtime's lifetime policy still
-apply. The Kit does not restart a crashed gateway automatically.
+Explicit stop and removal still apply. The Kit does not restart a crashed
+gateway automatically.
+
+### Restart at the cloud TTL
+
+The cloud creation command above sets `--ttl 1h --on-timeout restart`.
+At each TTL expiry, cloud stops the sandbox and starts it again. The
+startup hook relaunches the gateway. A supplied TTL must be at least one
+hour for this action and remains subject to your account's maximum.
+This timeout action is separate from session-based auto-stop and gateway
+crash recovery.
+
+Each restart disconnects AHP clients and stops running agent processes.
+Reconnect after startup. Resuming an agent conversation depends on the
+adapter's session-loading support and retained state.
+
+Set these flags when creating a fresh sandbox. An existing sandbox keeps
+its original timeout policy; adding the flags to a resume command is
+rejected. Use a new name to create another sandbox with the restart
+policy. To inspect or extend the current TTL, run:
+
+```sh
+sbx --cloud ttl ahp-demo
+sbx --cloud ttl +1h ahp-demo
+```
+
+Extending the TTL moves its deadline; it does not change the timeout
+action. To stop at expiry instead, create with `--on-timeout stop`.
+
+### Configure the gateway process
 
 If an older published copy fails preflight with `unsupported capability
 type com.docker.sandbox/long-running@1`, rebuild and republish the AHP Kit
