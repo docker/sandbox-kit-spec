@@ -1369,6 +1369,16 @@ publishing that index, or assemble its sets with an updated frontend. An
 unchanged older set frontend needs identical dotted inventories across
 all target manifests because it compares them as authored declarations.
 
+TCKs that recognize only the legacy spellings, including
+`v3.0.0-m.13` and `v3.0.0-m.14`, also treat dotted entries as authored
+declarations. Their `merged-set-declarations` check rejects a set that
+drops a dotted entry present in a selected member manifest, even when an
+updated frontend correctly intersected it across platforms. Validate
+such sets with an updated TCK. To retain compatibility with those TCKs,
+publish each member's common paired package inventory in all target
+manifests so the set drops no dotted entries. An explicit set `version:`
+does not change this declaration check.
+
 A set republished through an older frontend also needs its own explicit
 `version:` to preserve an inferred OCI version annotation. Without it,
 that frontend counts the dotted entries as authored versions and may

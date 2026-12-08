@@ -222,6 +222,13 @@ If an index combines independent native builds, reconcile the dotted
 package inventory across all target manifests or use an updated set
 frontend. Older set frontends require identical dotted inventories.
 
+Validate sets that intersect dotted entries with an updated TCK. The
+`m.13` and `m.14` TCKs treat dotted entries as authored declarations, so
+their `merged-set-declarations` check rejects a set that drops one a
+selected member manifest publishes. For those TCKs, publish each member's
+common paired package inventory in every target manifest before building
+sets. Setting the set's `version:` does not change this declaration check.
+
 **On a multi-platform workload the set is an intersection, not a union.** §9.6
 states an entry only where every published platform agrees on the normalized
 name *and* version, so an architecture-specific package, or one at different
