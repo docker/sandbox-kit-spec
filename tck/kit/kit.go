@@ -766,6 +766,38 @@ var checks = []check{
 				return fail("descriptor carries %d provides entries derived from package databases, starting %s; only a workload's root filesystem answers for those, and a mixin's layers are a delta",
 					len(entries), entries[0])
 			}
+			var findings []report.Finding
+			namespaced := map[string]bool{}
+			for _, db := range spec.PackageDatabases() {
+				entries := byNamespace[db.Namespace]
+				compatibility := map[string]bool{}
+				for _, entry := range entries {
+					if entry.namespace == db.Namespace {
+						compatibility[entry.name+"@"+entry.version] = true
+					}
+				}
+				for _, entry := range entries {
+					// Legacy-only publications predate the preferred names.
+					// A preferred entry identifies the new publisher and
+					// therefore also promises its compatibility spelling.
+					if entry.namespace != db.Namespace {
+						namespaced[db.Namespace+"/"+entry.name+"@"+entry.version] = true
+					}
+					if entry.namespace != db.Namespace && !compatibility[entry.name+"@"+entry.version] {
+						findings = append(findings, report.Failf(
+							"%s has no matching %s/%s@%s compatibility provide; schema 3 keeps the legacy name at the same version",
+							entry.spelling, db.Namespace, entry.name, entry.version))
+					}
+				}
+			}
+			if len(namespaced) > 0 && s.descriptor.Version == "" {
+				if version := spec.OCIAnnotations(s.descriptor)[spec.OCIAnnotationVersion]; version != "" {
+					findings = append(findings, report.Failf(
+						"namespaced package provides require the inferred kit version %s to be stated explicitly in version; older readers otherwise infer different OCI metadata", version))
+				} else if _, err := spec.WithInferredVersion([]byte(s.artifact.Annotations()[spec.AnnotationDescriptor])); err != nil {
+					findings = append(findings, report.Failf("%v", err))
+				}
+			}
 			// A merged set carries its kits' entries through the provides
 			// union rather than deriving its own (§9.6), so these were
 			// read from the listed workload's filesystem BEFORE anything
@@ -776,27 +808,41 @@ var checks = []check{
 			// comparison is skipped; the entries stay checkable at the
 			// kit they came from, where merged-set-declarations reaches.
 			if len(s.descriptor.Kits) > 0 {
+				if len(findings) > 0 {
+					return findings
+				}
 				return skip("a merged set carries its kits' derived entries, which were read before composition")
 			}
 
-			var findings []report.Finding
 			for _, db := range spec.PackageDatabases() {
 				entries := byNamespace[db.Namespace]
 				if len(entries) == 0 {
 					continue
 				}
+				// A non-set publication promises the complete pair once
+				// any preferred names appear. Sets may intersect older
+				// legacy-only inventories with newer paired inventories.
+				if len(namespaced) > 0 {
+					for _, entry := range entries {
+						if entry.namespace == db.Namespace && !namespaced[db.Namespace+"/"+entry.name+"@"+entry.version] {
+							findings = append(findings, report.Failf(
+								"%s has no matching namespaced provide at the same version; schema 3 publishes both namespace spellings for every package",
+								entry.spelling))
+						}
+					}
+				}
 				body, present, err := s.artifact.ReadFile(ctx, db.Path)
 				switch {
 				case errors.Is(err, assemble.ErrFileTooLarge):
 					findings = append(findings, report.Warnf(
-						"%s is larger than a checker will read, so the %s/ entries could not be held to it", db.Path, db.Namespace))
+						"%s is larger than a checker will read, so its package provides entries could not be held to it", db.Path))
 					continue
 				case err != nil:
 					return append(findings, fail("read %s: %v", db.Path, err)...)
 				case !present:
 					findings = append(findings, report.Failf(
-						"descriptor carries %d %s/ entries but the image has no %s to read them from",
-						len(entries), db.Namespace, db.Path))
+						"descriptor carries %d package provides entries, starting %s, but the image has no %s to read them from",
+						len(entries), entries[0].spelling, db.Path))
 					continue
 				}
 				installed, err := db.Read(bytes.NewReader(body))
@@ -974,9 +1020,10 @@ var checks = []check{
 // a database and kept with the spelling the descriptor used, so a finding
 // names the string a reader would search the descriptor for.
 type derivedEntry struct {
-	spelling string
-	name     string
-	version  string
+	spelling  string
+	namespace string
+	name      string
+	version   string
 }
 
 // derivedByNamespace groups a descriptor's derived provides by the
@@ -984,6 +1031,15 @@ type derivedEntry struct {
 // left alone: descriptor-valid owns the grammar, and reporting it twice
 // would read as two problems.
 func derivedByNamespace(provides []string) map[string][]derivedEntry {
+	// Group the preferred and compatibility spellings under one
+	// database identity. Reading that database twice would not provide
+	// independent evidence for the two names of the same package.
+	databaseNamespace := map[string]string{}
+	for _, db := range spec.PackageDatabases() {
+		for _, namespace := range db.ProvideNamespaces() {
+			databaseNamespace[namespace] = db.Namespace
+		}
+	}
 	out := map[string][]derivedEntry{}
 	for _, s := range provides {
 		p, err := spec.ParseProvide(s)
@@ -991,10 +1047,12 @@ func derivedByNamespace(provides []string) map[string][]derivedEntry {
 			continue
 		}
 		namespace, name, _ := strings.Cut(p.Name, "/")
-		out[namespace] = append(out[namespace], derivedEntry{
-			spelling: strings.TrimSpace(s),
-			name:     name,
-			version:  p.Version,
+		key := databaseNamespace[namespace]
+		out[key] = append(out[key], derivedEntry{
+			spelling:  strings.TrimSpace(s),
+			namespace: namespace,
+			name:      name,
+			version:   p.Version,
 		})
 	}
 	return out

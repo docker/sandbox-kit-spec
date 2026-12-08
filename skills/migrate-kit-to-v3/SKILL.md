@@ -370,7 +370,8 @@ cheaper checks above it did not. They are ordered by what they cost.
 
 1. **Validation** catches malformed descriptors, and the **build** catches more
    than you would guess: `readContextFile` and `RequireAuthoredProvides` both
-   run before the content loop, so an authored `deb/` provide fails in
+   run before the content loop, so an authored package inventory provide
+   under `com.docker.kit.deb/`, `com.docker.kit.apk/`, `deb/`, or `apk/` fails in
    step 4, not later. For retained `agent-context@1`, a missing
    `contentFile` fails there too. Neither catches a migration that drops
    an instruction body: compare the old text with inline @2 content and

@@ -842,12 +842,18 @@ func TestProvidesFromSchemaMatchesGrammar(t *testing.T) {
 	require.Equal(t, "string", at(t, field, "additionalProperties")["type"])
 
 	reserved := regexp.MustCompile(at(t, field, "propertyNames", "not")["pattern"].(string))
-	for namespace := range reservedNamespaces {
-		require.Equal(t, IsDerivedProvide(namespace+"/bash"), reserved.MatchString(namespace+"/bash"),
-			"the schema and validator disagree on authoring a providesFrom key under %s/", namespace)
+	for _, db := range PackageDatabases() {
+		for _, namespace := range db.ProvideNamespaces() {
+			require.True(t, IsDerivedProvide(namespace+"/bash"))
+			require.True(t, reserved.MatchString(namespace+"/bash"),
+				"the schema and validator disagree on authoring a providesFrom key under %s/", namespace)
+		}
 	}
 	require.False(t, reserved.MatchString("bash"))
 	require.False(t, reserved.MatchString("com.example/bash"))
+	require.False(t, reserved.MatchString("com.docker.kit.cmd/bash"))
+	require.False(t, reserved.MatchString("com.docker.kit.deb-tools/bash"))
+	require.False(t, reserved.MatchString("comXdockerXkitXdeb/bash"))
 
 	var rule map[string]any
 	for _, r := range schema["allOf"].([]any) {

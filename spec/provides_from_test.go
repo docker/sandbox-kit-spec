@@ -286,6 +286,12 @@ func TestValidateProvidesFrom(t *testing.T) {
 		}, "a set builds none"},
 		"bad name":      {func(d *Descriptor) { d.ProvidesFrom = map[string]string{"Python": "/usr/bin/python3"} }, "invalid capability name"},
 		"derived space": {func(d *Descriptor) { d.ProvidesFrom = map[string]string{"deb/python": "/usr/bin/python3"} }, "deb/ namespace"},
+		"namespaced deb": {func(d *Descriptor) {
+			d.ProvidesFrom = map[string]string{"com.docker.kit.deb/python": "/usr/bin/python3"}
+		}, "com.docker.kit.deb/ namespace"},
+		"namespaced apk": {func(d *Descriptor) {
+			d.ProvidesFrom = map[string]string{"com.docker.kit.apk/python3": "/usr/bin/python3"}
+		}, "com.docker.kit.apk/ namespace"},
 		"same capability": {func(d *Descriptor) {
 			d.ProvidesFrom = map[string]string{"gh": "/usr/bin/gh", "com.docker.kit/gh": "/usr/bin/gh"}
 		}, "are the same capability"},

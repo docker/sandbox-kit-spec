@@ -32,7 +32,8 @@ type Package struct {
 }
 
 // PackageDatabase is one package manager's record of what a filesystem
-// carries, and the namespace its records are published under.
+// carries, and the legacy namespace that identifies its records. Publishing
+// uses ProvideNamespaces to retain that name beside its reverse-DNS spelling.
 type PackageDatabase struct {
 	Namespace string
 	Path      string
@@ -51,6 +52,33 @@ func PackageDatabases() []PackageDatabase {
 		{Namespace: DebNamespace, Path: DpkgStatusPath, Read: ReadDpkgStatus},
 		{Namespace: ApkNamespace, Path: ApkInstalledPath, Read: ReadApkInstalled},
 	}
+}
+
+// ProvideNamespaces lists the package inventory spellings backed by this
+// database. Namespace remains the legacy identity so callers that use it
+// for file ownership retain the same keys.
+func (db PackageDatabase) ProvideNamespaces() []string {
+	namespaces := []string{db.Namespace}
+	if alias, ok := packageNamespaceAliases[db.Namespace]; ok {
+		namespaces = append(namespaces, alias)
+	}
+	return namespaces
+}
+
+// DerivedProvides publishes the agreed inventory under both names. The
+// intersection happens once so no platform can acquire an alias for a
+// package the legacy inventory correctly left out. The package version
+// is copied unchanged, rather than inferred again from a Kit version.
+func (db PackageDatabase) DerivedProvides(listings [][]Package) []string {
+	entries := DerivedProvides(db.Namespace, listings)
+	if alias, ok := packageNamespaceAliases[db.Namespace]; ok {
+		count := len(entries)
+		for i := 0; i < count; i++ {
+			entries = append(entries, alias+strings.TrimPrefix(entries[i], db.Namespace))
+		}
+		sort.Strings(entries)
+	}
+	return entries
 }
 
 // ReadDpkgStatus lists the packages a dpkg status file records as

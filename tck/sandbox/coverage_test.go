@@ -199,6 +199,10 @@ var kitCovers = map[string][]string{
 	// the filesystem that produced it — the package installed, and the
 	// version the one §9.6 says to publish.
 	"derived-provides": {
+		// Preferred package names require their legacy peer at the same
+		// version. A historical legacy-only artifact stays conforming.
+		"SPEC-v3 §9.6/package-namespace-aliases",
+		"SPEC-v3 §9.6/inferred-version-explicit",
 		"SPEC-v3 §9.6/workload-only",
 		"SPEC-v3 §9.6/installed-only",
 		"SPEC-v3 §9.6/version-is-upstream-core",
@@ -324,7 +328,7 @@ var waived = map[string]string{
 	// kit suite judges one platform manifest at a time, and the reconciled
 	// entry is the only trace the comparison leaves.
 	"SPEC-v3 §9.6/agreed-across-platforms":     "the frontend intersects databases or listed kits' derived entries across target platforms; one published manifest cannot show what another platform recorded",
-	"SPEC-v3 §5.1/derived-namespaces-reserved": "grammar rule, judged by the spec package's validators; a published descriptor cannot distinguish an authored deb/ entry from a derived one, and derived-provides refuses either if the image disagrees",
+	"SPEC-v3 §5.1/derived-namespaces-reserved": "grammar rule, judged by the spec package's validators; a published descriptor cannot distinguish an authored package entry from a derived one, and derived-provides refuses either if the image disagrees",
 	"SPEC-v3 §5.1/namespace-reverse-dns":       "grammar rule, judged by the spec package's validators and schema tests",
 
 	// Stated provides: publishing replaces providesFrom with ordinary
