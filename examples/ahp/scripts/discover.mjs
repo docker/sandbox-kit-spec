@@ -69,7 +69,7 @@ export async function readInstalled(root) {
     try {
       // Parser messages can quote source lines containing adapter credentials.
       // Report only its stable error code and offset, never its excerpt.
-      const yaml = parseDocument(text, { uniqueKeys: true, prettyErrors: false });
+      const yaml = parseDocument(text, { uniqueKeys: true, prettyErrors: false, merge: true });
       if (yaml.errors.length) {
         const error = yaml.errors[0];
         throw new Error(`invalid YAML (${error.code}, offset ${error.pos[0]})`);
@@ -77,8 +77,8 @@ export async function readInstalled(root) {
       let doc;
       try { doc = yaml.toJS({ maxAliasCount: 50 }); }
       catch { throw new Error('invalid YAML value or excessive aliases'); }
-      if (!record(doc) || (doc.provides !== undefined && !Array.isArray(doc.provides)) ||
-          (doc.capabilities !== undefined && !Array.isArray(doc.capabilities))) throw new Error('invalid descriptor metadata');
+      if (!record(doc) || (doc.provides != null && !Array.isArray(doc.provides)) ||
+          (doc.capabilities != null && !Array.isArray(doc.capabilities))) throw new Error('invalid descriptor metadata');
       documents.push({ file, doc });
     } catch (error) { throw new Error(`${file}: ${error.message}`); }
   }
@@ -93,7 +93,7 @@ export async function readInstalled(root) {
       // Derived package and command namespaces are irrelevant to ACP unless
       // an agent names them. Index qualified provides without revalidating
       // an unrelated publisher's evolving metadata vocabulary.
-      const name = provide.split('@')[0];
+      const name = provide.trim().split('@')[0];
       provides.add(name.includes('/') ? name : `com.docker.kit/${name}`);
     }
   }

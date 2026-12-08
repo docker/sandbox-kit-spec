@@ -90,7 +90,8 @@ runtime keeps the sandbox alive after client sessions disconnect.
 Explicit stop, removal, and the cloud runtime's lifetime policy still
 apply. The Kit does not restart a crashed gateway automatically.
 
-The startup hook runs `ahp-gateway serve` as `agent`. The launcher uses
+The startup hook runs Bash as `agent` to load `BASH_ENV`, then uses `exec`
+to run `ahp-gateway serve`. The launcher uses
 `WORKSPACE_DIR` when set and otherwise its invocation directory. The
 workspace must be an existing absolute directory. Each ACP provider
 starts there unless an AHP session requests another working directory.

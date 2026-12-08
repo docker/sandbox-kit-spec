@@ -24,12 +24,15 @@ capabilities:
   - type: com.docker.sandbox/lifecycle@1
     config:
       startup:
-        - command: [ahp-gateway, serve]
+        - command: [bash, --norc, -c, 'exec ahp-gateway serve "$@"', ahp-gateway]
           user: agent
           background: true
           # Hooks have no generic agent-session environment. These are the
           # explicit inputs for current Claude and Codex adapters. BASH_ENV
           # preserves the shell setup that their ordinary exec sessions use.
+          # Bash loads BASH_ENV before exec replaces it with the launcher.
+          # Socket-backed stdin can select Bash's remote-shell rc path.
+          # --norc keeps startup on the explicitly declared BASH_ENV path.
           env:
             - AHP_EXPOSURE
             - WORKSPACE_DIR
