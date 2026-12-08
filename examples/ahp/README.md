@@ -85,10 +85,20 @@ sandbox.
 
 The safe default is reachable only from inside the sandbox. Publishing a
 port does not make a loopback listener reachable from the cloud ingress.
-The descriptor requests port 8765 and `long-running@1`, so a supporting
-runtime keeps the sandbox alive after client sessions disconnect.
+The descriptor requests port 8765 and optional `long-running@1`. A
+supporting runtime keeps the sandbox alive after client sessions
+disconnect. Runtimes without that capability can start the gateway, but
+their ordinary session-based auto-stop policy may stop the sandbox.
+An AHP WebSocket connection alone does not guarantee that the runtime
+counts it as an attached session. Use your runtime's lifetime controls
+or keep an `sbx exec` session attached when needed.
 Explicit stop, removal, and the cloud runtime's lifetime policy still
 apply. The Kit does not restart a crashed gateway automatically.
+
+If an older published copy fails preflight with `unsupported capability
+type com.docker.sandbox/long-running@1`, rebuild and republish the AHP Kit
+from this example. The image used by cloud needs the optional declaration;
+editing the local YAML alone does not change a published image.
 
 The startup hook runs Bash as `agent` to load `BASH_ENV`, then uses `exec`
 to run `ahp-gateway serve`. The launcher uses
