@@ -240,7 +240,8 @@ test('invalid origin input preserves the previous settings and omits rejected UR
   const original = '["https://trusted.example"]\n';
   await writeFile(target, original);
   for (const origin of ['*', 'null', 'file:///tmp', 'https://*.example', 'https://user:secret@trusted.example',
-    'https://trusted.example/path', 'https://trusted.example/?token=secret', 'https://trusted.example/#secret']) {
+    'https://trusted.example/path', 'https://trusted.example/path/..', 'https://@trusted.example',
+    'https://trusted.example/?token=secret', 'https://trusted.example/#secret', 'https://trusted.example/?', 'https://trusted.example/#']) {
     const result = spawnSync(process.execPath, [helper, 'set-origins', origin, '--state-dir', state], { encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /origin/i);
@@ -269,4 +270,11 @@ test('startup refuses malformed and linked origin settings without revealing the
   assert.equal(linked.status, 1);
   assert.match(linked.stderr, /origin/i);
   assert.equal(await readFile(target, 'utf8'), '["https://trusted.example"]');
+  await rm(settings);
+  execFileSync('mkfifo', [settings]);
+  const fifo = spawnSync(process.execPath, [helper, 'prepare', '--kit-root', root, '--state-dir', state],
+    { encoding: 'utf8', timeout: 1000 });
+  assert.ifError(fifo.error);
+  assert.equal(fifo.status, 1);
+  assert.match(fifo.stderr, /origin settings must be a regular file/);
 });
