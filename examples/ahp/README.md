@@ -59,13 +59,25 @@ recipe does not establish a usable secure AHP connection.
 
 Some clients, including AgentHostClient on iOS, send an `Origin` header
 even when they also send a valid bearer token. For the example URL above,
-allow that exact HTTPS origin, then restart the existing sandbox:
+allow that exact HTTPS origin, then restart the gateway process. Run these
+commands from this repository's root on your host:
 
 ```sh
 sbx --cloud exec ahp-demo ahp-gateway set-origins https://assigned.example
-sbx --cloud stop ahp-demo
-sbx --cloud run --name ahp-demo --detach
+sbx --cloud exec ahp-demo bash --norc -c \
+  'exec /opt/ahp/bin/node --input-type=module -e "$1"' \
+  ahp-restart "$(cat examples/ahp/scripts/restart.mjs)"
 ```
+
+Cloud `stop` suspends memory and disk. Resuming restores the gateway's old
+in-memory settings, so stopping and resuming the sandbox does not apply
+this change. The source helper above restarts only the current user's
+exact gateway process. It keeps the token, database, workspace, listener
+port, and exposure, but interrupts active agent turns. It uses the current
+exec environment after the calling Bash loads `BASH_ENV`, then restores
+the saved workspace for the gateway. No image rebuild is needed for this
+helper. It supports the example's default state and metadata paths.
+Expect `Gateway restarted and listening.` before reconnecting.
 
 Use the assigned host's HTTPS origin, without `/ahp`. The external WSS
 connection uses port 443 by default; cloud ingress forwards it to sandbox
@@ -123,15 +135,15 @@ gateway automatically.
 ### Restart at the cloud TTL
 
 The cloud creation command above sets `--ttl 1h --on-timeout restart`.
-At each TTL expiry, cloud stops the sandbox and starts it again. The
-startup hook relaunches the gateway. A supplied TTL must be at least one
-hour for this action and remains subject to your account's maximum.
-This timeout action is separate from session-based auto-stop and gateway
-crash recovery.
+At each TTL expiry, cloud stops the sandbox and starts it again. A
+supplied TTL must be at least one hour for this action and remains subject
+to your account's maximum. This timeout action is separate from
+session-based auto-stop and gateway crash recovery.
 
-Each restart disconnects AHP clients and stops running agent processes.
-Reconnect after startup. Resuming an agent conversation depends on the
-adapter's session-loading support and retained state.
+Cloud suspension preserves running processes in memory. Do not rely on a
+sandbox stop/start cycle to reload gateway settings or replay startup
+hooks. Use the gateway-process restart helper above to apply saved
+origins. AHP clients may need to reconnect after a cloud restart.
 
 Set these flags when creating a fresh sandbox. An existing sandbox keeps
 its original timeout policy; adding the flags to a resume command is

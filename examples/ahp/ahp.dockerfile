@@ -37,6 +37,9 @@ FROM dhi.io/debian-base:trixie-dev AS test
 USER root
 COPY --from=overlay / /
 COPY scripts/*.test.mjs scripts/fake-acp.mjs /opt/ahp/scripts/
+# Recovery is source-forwarded from the host, so only the test image carries
+# its source. Exercise the same command without adding it to the overlay.
+COPY scripts/restart.mjs /opt/ahp/scripts/restart.mjs
 COPY ahp.yaml /opt/ahp/ahp.yaml
 RUN ! command -v node \
  && mkdir -p /home/agent \
@@ -44,7 +47,7 @@ RUN ! command -v node \
 USER 1000:1000
 ENV HOME=/home/agent
 WORKDIR /home/agent
-ENTRYPOINT ["/opt/ahp/bin/node", "--test", "/opt/ahp/scripts/discover.test.mjs", "/opt/ahp/scripts/gateway.test.mjs"]
+ENTRYPOINT ["/opt/ahp/bin/node", "--test", "/opt/ahp/scripts/discover.test.mjs", "/opt/ahp/scripts/gateway.test.mjs", "/opt/ahp/scripts/restart.test.mjs"]
 
 # The Kit frontend exports a mixin's delta from its final FROM. An alias
 # of the populated overlay would yield an empty delta and lose the helper.
