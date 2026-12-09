@@ -511,6 +511,10 @@ const (
 	// absent — the host may refuse.
 	CapabilityPrivileged = "com.docker.sandbox/privileged@1"
 
+	// CapabilityGuestPID requests the sandbox VM's initial PID namespace
+	// for all workload processes, including lifecycle hooks. It takes no config.
+	CapabilityGuestPID = "com.docker.sandbox/guest-pid@1"
+
 	// CapabilityGPU requests GPUs of one driver; config decodes to GPU.
 	CapabilityGPU = "com.docker.sandbox/gpu@1"
 
