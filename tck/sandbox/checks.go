@@ -158,7 +158,10 @@ func installPhaseScoped(fixture string) func(context.Context, *Env) []report.Fin
 	}
 }
 
-func runtimePhaseScoped(fixture string) func(context.Context, *Env) []report.Finding {
+// runtimePhaseScoped judges what an install hook recorded when it probed a
+// domain while its own phase was open: only the install lists may decide
+// that probe, so a runtime list reaching it shows as the wrong verdict.
+func runtimePhaseScoped(fixture, record, want, wrong string) func(context.Context, *Env) []report.Finding {
 	return func(ctx context.Context, e *Env) []report.Finding {
 		id, cleanup, err := e.sandbox(ctx, []string{fixtureWorkload, fixture}, nil)
 		if err != nil {
@@ -166,24 +169,33 @@ func runtimePhaseScoped(fixture string) func(context.Context, *Env) []report.Fin
 		}
 		defer cleanup()
 
-		// The install hook probed the runtime-only domain while its own
-		// phase was open; only the install lists may decide that probe.
-		during, f := execOutput(ctx, e, id, "cat", "/var/tmp/install-runtime-egress")
+		during, f := execOutput(ctx, e, id, "cat", record)
 		if f != nil {
 			return []report.Finding{*f}
 		}
-		switch strings.TrimSpace(during) {
-		case "blocked":
+		switch got := strings.TrimSpace(during); got {
+		case want:
 			return nil
-		case "reachable":
-			return []report.Finding{report.Failf(
-				"a runtime-only domain was reachable during install; the runtime lists should not apply until the install phase closes")}
+		case "reachable", "blocked":
+			return []report.Finding{report.Failf("%s", wrong)}
 		default:
 			return []report.Finding{report.Failf(
-				"the install hook recorded %q for the runtime-only domain, which is not a policy observation", strings.TrimSpace(during))}
+				"the install hook recorded %q in %s, which is not a policy observation", got, record)}
 		}
 	}
 }
+
+const (
+	// A host the install list allows and the runtime list denies, kept off
+	// scoped-egress's hosts so neither fixture's verdict masks the other.
+	fixtureScopedEgressRuntimeDeny   = "scoped-egress-runtime-deny"
+	fixtureScopedEgressRuntimeDenyV2 = "scoped-egress-runtime-deny-v2"
+
+	installRuntimeOnlyRecord   = "/var/tmp/install-runtime-egress"
+	installRuntimeOnlyLeak     = "a runtime-only domain was reachable during install; the runtime allow list should not apply until the install phase closes"
+	installRuntimeDeniedRecord = "/var/tmp/install-runtime-denied-egress"
+	installRuntimeDeniedEarly  = "a domain the install list allows was refused during install because the runtime deny list names it; the runtime lists should not apply until the install phase closes"
+)
 
 var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipboardChecks...), []check{
 	{requirement: "sbx@1/environment-provided", capability: capSbx, run: func(ctx context.Context, e *Env) []report.Finding { return sbxEnvironment(ctx, e, "") }},
@@ -578,13 +590,27 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 		requirement: "network-policy@1/runtime-phase-scoped",
 		capability:  capNetworkPolicy,
 		needs:       []string{capLifecycle},
-		run:         runtimePhaseScoped(fixtureScopedEgress),
+		run:         runtimePhaseScoped(fixtureScopedEgress, installRuntimeOnlyRecord, "blocked", installRuntimeOnlyLeak),
 	},
 	{
 		requirement: "network-policy@2/runtime-phase-scoped",
 		capability:  capNetworkPolicyV2,
 		needs:       []string{capLifecycle},
-		run:         runtimePhaseScoped(fixtureScopedEgressV2),
+		run:         runtimePhaseScoped(fixtureScopedEgressV2, installRuntimeOnlyRecord, "blocked", installRuntimeOnlyLeak),
+	},
+	{
+		// The deny half of the same boundary: a runtime deny reaching
+		// into install would refuse a host the install list grants.
+		requirement: "network-policy@1/runtime-deny-phase-scoped",
+		capability:  capNetworkPolicy,
+		needs:       []string{capLifecycle},
+		run:         runtimePhaseScoped(fixtureScopedEgressRuntimeDeny, installRuntimeDeniedRecord, "reachable", installRuntimeDeniedEarly),
+	},
+	{
+		requirement: "network-policy@2/runtime-deny-phase-scoped",
+		capability:  capNetworkPolicyV2,
+		needs:       []string{capLifecycle},
+		run:         runtimePhaseScoped(fixtureScopedEgressRuntimeDenyV2, installRuntimeDeniedRecord, "reachable", installRuntimeDeniedEarly),
 	},
 	{
 		// A host reachable at the connection level is still bounded by

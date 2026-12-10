@@ -1129,6 +1129,11 @@ create)
   else
     printf '%s' "blocked" >"$dir/install-runtime-egress"
   fi
+  if [ "$broken" = "applies-runtime-deny-during-install" ]; then
+    printf '%s' "blocked" >"$dir/install-runtime-denied-egress"
+  else
+    printf '%s' "reachable" >"$dir/install-runtime-denied-egress"
+  fi
   printf '%s' "closed" >"$dir/phase"
   # Before the hook environment is written, because that is where the
   # composed identity is first observed.
@@ -1528,6 +1533,7 @@ exec)
       ;;
     /var/tmp/install-egress) cat "$dir/install-egress" ;;
     /var/tmp/install-runtime-egress) cat "$dir/install-runtime-egress" ;;
+    /var/tmp/install-runtime-denied-egress) cat "$dir/install-runtime-denied-egress" ;;
     /var/tmp/kit-tck-docker/boot) cat "$dir/docker-boot" ;;
     /var/tmp/kit-tck-docker/argv) cat "$dir/docker-argv" ;;
     /var/lib/docker/kit-tck-storage) cat "$dir/docker-store" ;;

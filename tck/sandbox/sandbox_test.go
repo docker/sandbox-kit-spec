@@ -761,6 +761,10 @@ var mutations = map[string][]string{
 		"network-policy@1/runtime-phase-scoped",
 		"network-policy@2/runtime-phase-scoped",
 	},
+	"applies-runtime-deny-during-install": {
+		"network-policy@1/runtime-deny-phase-scoped",
+		"network-policy@2/runtime-deny-phase-scoped",
+	},
 	"leaks-undeclared-env":                   {"lifecycle@1/hook-env-restricted"},
 	"copies-host-baseline":                   {"lifecycle@1/hook-env-restricted"},
 	"copies-host-hostname":                   {"lifecycle@1/hook-env-restricted"},
