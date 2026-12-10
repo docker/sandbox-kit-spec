@@ -43,6 +43,8 @@ type fake struct {
 	dangling []Symlink
 }
 
+var linuxAMD64 = ocispec.Platform{OS: "linux", Architecture: "amd64"}
+
 func (f *fake) DirStat(_ context.Context, name string) (FileStat, bool, error) {
 	st, ok := f.dirs[name]
 	return st, ok, nil
@@ -116,6 +118,7 @@ func conforming(t *testing.T) *fake {
 	}
 	return &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -141,6 +144,20 @@ func TestConformingKitHasNoFindings(t *testing.T) {
 	require.Empty(t, rep.Findings, "a conforming kit must produce nothing to report")
 	require.False(t, rep.Failed())
 	require.NoError(t, rep.Err())
+}
+
+func TestAKitIsLinuxOrDarwinOnArm64(t *testing.T) {
+	a := conforming(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	require.Empty(t, findings(t, a))
+
+	for _, p := range []ocispec.Platform{{OS: "darwin", Architecture: "amd64"}, {OS: "windows", Architecture: "amd64"}, {OS: "linux"}} {
+		a.config.Platform = p
+		got := findings(t, a)
+		require.Len(t, got, 1, "%s/%s", p.OS, p.Architecture)
+		require.Equal(t, report.Fail, got["kit-platform"].Severity)
+		require.Contains(t, got["kit-platform"].Detail, `kit image declares platform "`+p.OS+"/"+p.Architecture+`"`)
+	}
 }
 
 func TestAnArtifactWithoutTheDescriptorAnnotationIsNotAKit(t *testing.T) {
@@ -362,6 +379,23 @@ func TestAnOverlayMustKeepTheHomeOwners(t *testing.T) {
 	require.Len(t, details, 2)
 	require.Contains(t, details[0], "/home owned by uid 1000")
 	require.Contains(t, details[1], "/home/agent owned by uid 0")
+}
+
+func TestADarwinOverlayMustKeepTheUsersOwners(t *testing.T) {
+	a := conforming(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	a.dirs = map[string]FileStat{
+		"/Users":       {Mode: 0o755},
+		"/Users/agent": {Mode: 0o755, Uid: 501, Gid: 20},
+		"/home/agent":  {Mode: 0o755},
+	}
+	require.Empty(t, findings(t, a), "darwin homes live under /Users; /home is not the agent's there")
+
+	a.dirs["/Users/agent"] = FileStat{Mode: 0o755}
+	got := findings(t, a)["overlay-home-ownership"]
+	require.Equal(t, report.Fail, got.Severity)
+	require.Contains(t, got.Detail, "/Users/agent owned by uid 0")
+	require.Contains(t, got.Detail, "the agent user (uid 501)")
 }
 
 func TestAnOverlayOwningTheHomeLevelsCorrectlyReportsNothing(t *testing.T) {
@@ -614,7 +648,7 @@ func mergedSet(t *testing.T, kits ...string) *fake {
 	}
 	f := &fake{
 		annotations: ann,
-		config:      ocispec.Image{Config: ocispec.ImageConfig{Entrypoint: []string{"/bin/sh"}}},
+		config:      ocispec.Image{Platform: linuxAMD64, Config: ocispec.ImageConfig{Entrypoint: []string{"/bin/sh"}}},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -962,6 +996,7 @@ func sbxWorkload(t *testing.T) *fake {
 	ann[spec.AnnotationCapabilities] = spec.CapabilityTypes(d.Capabilities)
 	a := &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -1018,6 +1053,7 @@ func derivedWorkload(t *testing.T, provides []string, installed map[string]strin
 	}
 	a := &fake{
 		annotations: ann,
+		config:      ocispec.Image{Platform: linuxAMD64},
 		layers:      []ocispec.Descriptor{{Digest: "sha256:aaaa"}},
 		layersKnown: true,
 		files: map[string][]byte{
@@ -1368,6 +1404,23 @@ func TestTheFloorNeedsBothShells(t *testing.T) {
 			require.Contains(t, got.Detail, shell)
 		})
 	}
+}
+
+// A darwin workload's shells and accounts come with the runtime's base,
+// so an artifact shipping none of them meets the floor; the user it
+// declares is still its own to state.
+func TestADarwinWorkloadTakesTheFloorFromTheBase(t *testing.T) {
+	a := sbxWorkload(t)
+	a.config.Platform = ocispec.Platform{OS: "darwin", Architecture: "arm64"}
+	for _, file := range []string{"/bin/sh", "/bin/bash", "/etc/passwd"} {
+		delete(a.files, file)
+	}
+	require.Empty(t, findings(t, a))
+
+	a.config.Config.User = ""
+	got := findings(t, a)["sbx-platform-floor"]
+	require.Equal(t, report.Fail, got.Severity)
+	require.Contains(t, got.Detail, "declares no user")
 }
 
 // An image that names no user leaves the host nothing to honor, which is

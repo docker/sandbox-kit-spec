@@ -73,6 +73,20 @@ something image metadata can state, and an image that puts something
 else at either path fails wherever the host uses it: hooks, install
 steps, and the agent's own launch.
 
+### darwin workloads
+
+A darwin workload's layers land on a base the runtime supplies
+([SPEC-v3 §10.1](../../SPEC-v3.md#101-platforms)), and that base, not
+the Kit, carries `/bin/sh`, `/bin/bash`, and the accounts. So for a
+darwin workload the two shell duties and the account resolution above
+are judged against the runtime's base rather than the artifact; the
+image config still declares the user.
+
+- A runtime creating a darwin guest for this type **MUST** supply an <!-- tck: sbx@1/darwin-base-floor -->
+  executable `/bin/sh` and `/bin/bash` there and resolve the declared
+  user's uid, gid, and home from the base's accounts. The `bash` macOS
+  ships sources `BASH_ENV` like any other.
+
 ## Runtime behavior
 
 A conforming runtime:

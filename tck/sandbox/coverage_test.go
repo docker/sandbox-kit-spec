@@ -179,6 +179,8 @@ var kitCovers = map[string][]string{
 	"overlay-home-ownership": {"SPEC-v3 §10/overlay-home-ownership"},
 	"overlay-links-resolve":  {"SPEC-v3 §10/overlay-links-resolve"},
 
+	"kit-platform": {"SPEC-v3 §10.1/declared-platform"},
+
 	// The floor a workload promises by declaring sbx@1 is a property of
 	// the artifact, so the kit suite is where it is judged: the shells
 	// the host runs things through, and an identity it can resolve out
@@ -270,6 +272,7 @@ var waived = map[string]string{
 
 	"sbx@1/identity-rename":                 "the adapter has no rename operation; current-name propagation and ID stability through rename cannot be arranged",
 	"sbx@1/identity-opaque":                 "Kit author duty; the runtime suite cannot observe whether arbitrary Kit code parses the ID",
+	"sbx@1/darwin-base-floor":               "the adapter protocol has no guest platform, and every fixture is a Linux image, so no darwin guest can be created to observe",
 	"docker-auth@1/source-private":          "the adapter supplies synthetic bindings but exposes no inventory of runtime credential sources, helper installations or interception keys, nor their mapping into guest paths; client and network observations cannot prove absence of copies at arbitrary paths",
 	"host-port@1/no-egress-widening":        "selection checks the declared surface, but the adapter has no host interface inventory or controlled external destination to prove no incidental network access",
 	"host-port@1/runtime-listener-conflict": "the adapter does not expose runtime-owned listener addresses; a portable fixture cannot arrange a collision",
@@ -301,6 +304,9 @@ var waived = map[string]string{
 	"SPEC-v3 §5.3/dependency-order":                   "resolver contract, judged by the resolve package's tests",
 	"SPEC-v3 §5.3/one-workload":                       "resolver contract, judged by the resolve package's tests",
 	"SPEC-v3 §5.3/one-provider-per-name":              "resolver contract, judged by the resolve package's tests",
+	"SPEC-v3 §10.1/unsupported-refused":               "consumer contract, judged by the fetch package's assembly tests; the adapter hands the runtime fixtures this suite built, never an artifact for another platform",
+	"SPEC-v3 §10.1/one-platform":                      "consumer contract, judged by the assemble and fetch packages' tests; every fixture this suite builds targets one platform",
+	"SPEC-v3 §10.1/claims-per-platform":               "the adapter protocol advertises one claim set and has no guest-platform dimension to create a sandbox under",
 	"SPEC-v3 §7.4/widenings-gate":                     "gate semantics are surface diffs, judged by the spec package's tests",
 	"SPEC-v3 §7/name-display-only":                    "identity, arity, surface, and merge behavior are judged by spec TestCapabilityNameDoesNotChangeIdentityOrSurface, TestMergeCapabilityNames, and TestCapabilityNamesDoNotHideMergeConflicts; no runtime probe observes whether a label changes execution",
 	"SPEC-v3 §7/name-not-identity":                    "the adapter exposes no selection-record identity or structured diagnostic identity to distinguish same-named entries",
