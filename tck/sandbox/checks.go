@@ -158,6 +158,33 @@ func installPhaseScoped(fixture string) func(context.Context, *Env) []report.Fin
 	}
 }
 
+func runtimePhaseScoped(fixture string) func(context.Context, *Env) []report.Finding {
+	return func(ctx context.Context, e *Env) []report.Finding {
+		id, cleanup, err := e.sandbox(ctx, []string{fixtureWorkload, fixture}, nil)
+		if err != nil {
+			return []report.Finding{report.Failf("create: %v", err)}
+		}
+		defer cleanup()
+
+		// The install hook probed the runtime-only domain while its own
+		// phase was open; only the install lists may decide that probe.
+		during, f := execOutput(ctx, e, id, "cat", "/var/tmp/install-runtime-egress")
+		if f != nil {
+			return []report.Finding{*f}
+		}
+		switch strings.TrimSpace(during) {
+		case "blocked":
+			return nil
+		case "reachable":
+			return []report.Finding{report.Failf(
+				"a runtime-only domain was reachable during install; the runtime lists should not apply until the install phase closes")}
+		default:
+			return []report.Finding{report.Failf(
+				"the install hook recorded %q for the runtime-only domain, which is not a policy observation", strings.TrimSpace(during))}
+		}
+	}
+}
+
 var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipboardChecks...), []check{
 	{requirement: "sbx@1/environment-provided", capability: capSbx, run: func(ctx context.Context, e *Env) []report.Finding { return sbxEnvironment(ctx, e, "") }},
 	{requirement: "sbx@1/environment-process", capability: capSbx, run: func(ctx context.Context, e *Env) []report.Finding { return sbxEnvironmentProcess(ctx, e, "") }},
@@ -544,6 +571,20 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 		capability:  capNetworkPolicyV2,
 		needs:       []string{capLifecycle},
 		run:         installPhaseScoped(fixtureScopedEgressV2),
+	},
+	{
+		// The phases are exclusive: a domain granted for the agent must
+		// not open early for install hooks.
+		requirement: "network-policy@1/runtime-phase-scoped",
+		capability:  capNetworkPolicy,
+		needs:       []string{capLifecycle},
+		run:         runtimePhaseScoped(fixtureScopedEgress),
+	},
+	{
+		requirement: "network-policy@2/runtime-phase-scoped",
+		capability:  capNetworkPolicyV2,
+		needs:       []string{capLifecycle},
+		run:         runtimePhaseScoped(fixtureScopedEgressV2),
 	},
 	{
 		// A host reachable at the connection level is still bounded by

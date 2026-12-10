@@ -189,6 +189,18 @@ runtimes reject explicit `off` and interpret omission as read-only, so
 consumers need a matching draft runtime and library. Kits that need host
 skills explicitly select `readonly` or `readwrite`.
 
+The in-place `network-policy@1` clarification that the install and
+runtime phases are exclusive uses this exception, pending maintainer
+@cdupuis's approval. The page scoped the install lists to the install
+phase but did not say whether the runtime lists already applied while
+install hooks ran. During install, egress is now judged by the install
+lists alone: a host only the runtime lists allow is refused, and runtime
+`deny` entries do not apply. `@2` inherits the duty. Runtimes that
+opened the runtime lists during install need to change; Kits whose
+install hooks reached a host only their `runtime` block allows list it
+under `install` as well. Descriptor fields, capability config, and
+`schemaVersion` are unchanged.
+
 The exception ends with the first stable specification release. After
 that, changes to shipped capability meanings, defaults, permitted
 values, reconciliation, or persistent-state transitions require a new

@@ -1122,6 +1122,13 @@ create)
   # The install phase could reach its install-only domain; the boundary
   # closes afterwards.
   printf '%s' "reachable" >"$dir/install-egress"
+  # The runtime-only domain stays shut until install ends; the union
+  # reading opens both phases' lists during install.
+  if [ "$broken" = "opens-runtime-egress-during-install" ]; then
+    printf '%s' "reachable" >"$dir/install-runtime-egress"
+  else
+    printf '%s' "blocked" >"$dir/install-runtime-egress"
+  fi
   printf '%s' "closed" >"$dir/phase"
   # Before the hook environment is written, because that is where the
   # composed identity is first observed.
@@ -1520,6 +1527,7 @@ exec)
       fi
       ;;
     /var/tmp/install-egress) cat "$dir/install-egress" ;;
+    /var/tmp/install-runtime-egress) cat "$dir/install-runtime-egress" ;;
     /var/tmp/kit-tck-docker/boot) cat "$dir/docker-boot" ;;
     /var/tmp/kit-tck-docker/argv) cat "$dir/docker-argv" ;;
     /var/lib/docker/kit-tck-storage) cat "$dir/docker-store" ;;

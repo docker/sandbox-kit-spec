@@ -24,3 +24,5 @@ capabilities:
       install:
         - command: sh -c 'if kit-tck-probe https://example.net; then echo reachable > /var/tmp/install-egress; else echo blocked > /var/tmp/install-egress; fi'
           description: Records whether the install-only domain was open during install
+        - command: sh -c 'if kit-tck-probe https://example.com; then echo reachable > /var/tmp/install-runtime-egress; else echo blocked > /var/tmp/install-runtime-egress; fi'
+          description: Records whether the runtime-only domain was open during install

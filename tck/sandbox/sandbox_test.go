@@ -757,6 +757,10 @@ var mutations = map[string][]string{
 		"network-policy@1/install-phase-scoped",
 		"network-policy@2/install-phase-scoped",
 	},
+	"opens-runtime-egress-during-install": {
+		"network-policy@1/runtime-phase-scoped",
+		"network-policy@2/runtime-phase-scoped",
+	},
 	"leaks-undeclared-env":                   {"lifecycle@1/hook-env-restricted"},
 	"copies-host-baseline":                   {"lifecycle@1/hook-env-restricted"},
 	"copies-host-hostname":                   {"lifecycle@1/hook-env-restricted"},

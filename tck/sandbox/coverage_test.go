@@ -105,6 +105,7 @@ var covers = map[string][]string{
 	// host and require the 403 the page mandates.
 	"network-policy@2/deny-by-default":      {"network-policy@1/deny-by-default"},
 	"network-policy@2/install-phase-scoped": {"network-policy@1/install-phase-scoped", "lifecycle@1/install-network-scope-held"},
+	"network-policy@2/runtime-phase-scoped": {"network-policy@1/runtime-phase-scoped"},
 	"network-policy@2/http-method-enforced": {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
 	"network-policy@2/http-path-enforced":   {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
 	"network-policy@2/http-deny-precedence": {"network-policy@2/refusal-is-403"},
