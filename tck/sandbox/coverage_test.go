@@ -259,6 +259,15 @@ var waived = map[string]string{
 	"open-url@1/bounded-requests":                                 "the isolated probe reserves a known test budget but does not exhaust it or exercise runtime-selected limits; host pending counts, duration bounds, and rate-limit enforcement remain unobserved",
 	"open-url@1/url-private":                                      "the adapter exposes no runtime audit or diagnostic log inventory",
 	"open-url@1/revoked":                                          "exec requires a running sandbox and the adapter has no per-grant revocation operation or retained raw service connection",
+	// Sign-in callbacks arrive from the host browser on a host loopback
+	// port. The adapter protocol has no operation that makes a request
+	// from the host side, holds a host port, or reads what the isolated
+	// opener was given, so none of these duties can be driven yet.
+	"open-url@1/callback-listener":        "the adapter has no operation that sends a request to a host loopback port, so neither the listener nor its state check can be exercised",
+	"open-url@1/callback-port-taken":      "the adapter has no operation that holds a host port before a sign-in request, so the refusal cannot be provoked",
+	"open-url@1/callback-requester-only":  "delivering a callback needs a host-side request to the listener, which the adapter cannot make",
+	"open-url@1/callback-listener-closed": "the adapter can neither probe a host port for a closed listener nor advance the 15-minute timeout",
+	"open-url@1/callback-exchange":        "the adapter has no raw host-service connection to observe the helper's requests and the host's responses",
 
 	"clipboard@1/guest-interface":  "the runtime probe checks helper discovery in the workload and exec sessions; hook availability and ordering remain unobserved without requiring lifecycle support",
 	"clipboard@1/other-types":      "SHOULD; the isolated clipboard models only the text and PNG every runtime bridges",

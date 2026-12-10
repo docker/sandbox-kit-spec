@@ -63,12 +63,14 @@ A conforming runtime:
   select the host executable or additional opener arguments. The host
   uses a fixed opener with the URL as one argument, protected from
   option interpretation.
-- **MUST** bound request size, request duration, and concurrent pending <!-- tck: open-url@1/bounded-requests -->
-  requests, and rate-limit browser launches. Exact limits are
-  runtime policy; exceeding them fails rather than accumulating
-  unbounded work or launching unbounded browser processes.
-- **MUST NOT** log raw URLs in runtime diagnostics or audit records. <!-- tck: open-url@1/url-private -->
-  Query parameters and fragments can contain authentication codes.
+- **MUST** bound request size, request duration, concurrent pending <!-- tck: open-url@1/bounded-requests -->
+  requests, and the sign-in callback listeners one sandbox holds at
+  once, and rate-limit browser launches. Exact limits are runtime
+  policy; exceeding them fails rather than accumulating unbounded work,
+  host ports, or browser processes.
+- **MUST NOT** log raw URLs, including sign-in callback URLs, in <!-- tck: open-url@1/url-private -->
+  runtime diagnostics or audit records. Query parameters and fragments
+  can contain authentication codes.
 - **MUST** stop admitting requests when the grant is revoked or the <!-- tck: open-url@1/revoked -->
   sandbox stops. Revocation does not close tabs already opened.
 
@@ -81,8 +83,127 @@ browser subsequently handles. Only grant it to trusted workloads.
 The capability supplies no browser control, DOM access, page contents,
 cookies, clipboard access, or host file opening. Localhost URLs refer
 to the host, not the sandbox. Use a separately published port for a
-sandbox web server; OAuth callback listeners are not automatically
-forwarded.
+sandbox web server. The one exception is the callback of a sign-in
+the workload started, which the runtime delivers as
+[Sign-in callbacks](#sign-in-callbacks) describes.
+
+## Sign-in callbacks
+
+A native app signs in with OAuth by opening an authorize URL whose
+`redirect_uri` points at a listener the app started on loopback
+([RFC 8252 §7.3](https://www.rfc-editor.org/rfc/rfc8252#section-7.3)).
+Inside a sandbox that listener is on the guest's loopback, which the
+host browser cannot reach, so the runtime receives the callback on the
+host and hands it to the workload that started the sign-in.
+
+A request is a **sign-in request** when its URL carries a top-level
+`redirect_uri` query parameter whose value is an `http` URL with host
+`localhost` or `127.0.0.1` and an explicit port N from 1 to 65535,
+and a nonempty top-level `state` query parameter. Every other request
+opens the browser with no listener. The `state` requirement keeps the listener
+from accepting a callback meant for any other flow, such as a host
+app's sign-in on the same port.
+
+A callback carries its result in the redirect's path and query, the
+query response mode native apps use. The runtime delivers only those.
+A flow that returns its result in a POST body
+(`response_mode=form_post`) is not supported: its callback has no
+`state` in the query, so it is not delivered.
+
+A conforming runtime:
+
+- **MUST**, for a sign-in request, listen on the host's loopback port N <!-- tck: open-url@1/callback-listener -->
+  before the browser opens, and accept only a callback whose `state`
+  equals the request's. It listens on N itself, never a remapped port:
+  providers register a fixed loopback port (OpenAI's is 1455) and
+  reject a redirect to any other. A callback with a different or
+  missing `state` is not delivered.
+- **MUST** refuse a sign-in request whose port N is unavailable on the <!-- tck: open-url@1/callback-port-taken -->
+  host, before the browser opens, with a message that names the port
+  and what to do. The message is the same whether another sign-in,
+  including another sandbox's, or another program holds the port, so
+  one sandbox cannot learn whether another is signing in; the host's
+  own diagnostics keep the cause. The helper prints that message and
+  exits nonzero, so the user sees why sign-in did not start. No other
+  port is substituted. The requesting workload's own earlier sign-in
+  on N does not make N unavailable: the newer request replaces it, as
+  the closing rule below describes.
+- **MUST** deliver a callback only to the workload whose sign-in <!-- tck: open-url@1/callback-requester-only -->
+  request started the listener, which then replays it to its own
+  listener on guest loopback port N. No other workload, exec session,
+  or sandbox receives it.
+- **MUST** close the host listener once the first callback is delivered, <!-- tck: open-url@1/callback-listener-closed -->
+  15 minutes after it started, when the requesting workload stops
+  collecting (no collect request for longer than two collect waits,
+  as when the workload exits), when the same workload's newer sign-in
+  request for the same port replaces it, and when the sandbox stops or
+  the grant is revoked. On the 15-minute timeout the workload receives
+  a callback on the `redirect_uri`'s own host, port, and path (`/`
+  when the path is empty) whose query is `error=timeout`, an
+  `error_description`, and the request's `state`, so an app that
+  checks `state` and serves only its redirect path still stops
+  waiting. The redirect's own query is not repeated. A callback is delivered when the helper
+  reports its result; until then the host serves the same callback to
+  every collect request, so a response lost in transit is served
+  again.
+
+The workload's own listener on guest port N is the workload's to close;
+the runtime only ends its host side. Sandbox network policy does not
+govern callback delivery, as it does not govern the browser traffic
+the callback completes: the callback comes from the host browser, not
+from the sandbox. A granted workload can therefore start a sign-in at
+any provider the host browser is signed in to and receive the
+authorization code, which is one more reason to grant this capability
+only to trusted workloads. Any host process that can reach port N and
+knows the `state` can also present a callback.
+
+Collecting a callback does not change the helper's exit status, which
+still reports only whether the host accepted the open request.
+
+### Helper exchange
+
+The runtime supplies the helper, but a guest image can carry a helper
+from a different release than its host, so the two sides need a fixed
+exchange to interoperate. `<endpoint>` below is the URL the helper
+sends its open request to.
+
+A runtime whose helper reaches the host over HTTP **MUST** use this <!-- tck: open-url@1/callback-exchange -->
+exchange:
+
+1. **Ask to collect.** A helper that can collect callbacks sends
+   `X-Sbx-Open-Url-Collect: 1` on its open request. When a listener
+   started, the `200` response body is JSON
+   `{"callback":{"ticket":"<base64url>","port":N}}`. The ticket is
+   unguessable and names this one sign-in. Without the header the host
+   still listens, so a taken port is still refused, but delivers
+   nothing into the sandbox and tells the browser that the sandbox's
+   helper cannot complete sign-in.
+2. **Refusal.** A sign-in request whose port is taken gets `409` with a
+   `text/plain` body carrying the message above. One whose listener
+   cannot start for any other reason gets `502` with a `text/plain`
+   body naming the port and pointing at the host's diagnostics. The
+   helper prints the body and exits nonzero in both cases.
+3. **Collect.** The helper sends `GET <endpoint>/callback` with
+   `X-Sbx-Open-Url-Ticket: <ticket>`. The host holds the request for a
+   runtime-chosen time of at most 60 seconds, then answers `200` with
+   the callback URL as `text/plain`
+   (`http://<host>:N/<path>?<query>`, where `<host>` is `localhost` or
+   `127.0.0.1` as the browser used), `204` when nothing has
+   arrived yet (the helper polls again), or `410` when the sign-in has
+   ended (the helper stops). The host answers `200` with the same
+   callback to each collect request until the helper reports.
+4. **Report.** After replaying the callback to that host and port on
+   its own loopback, the helper sends `POST <endpoint>/callback/result`
+   with the same ticket header and the workload listener's HTTP status
+   as a decimal body, or `0` when the replay got no HTTP response
+   (the connection was refused, or no answer came in time). The report
+   acknowledges delivery, and the host uses it to tell the browser
+   whether sign-in succeeded, was answered with an error, or never
+   reached the workload. The helper gives up on its replay after 20
+   seconds, and the browser page waits up to 40 seconds for the
+   report, so a slow workload listener still reports in time; with no
+   report by then, the page says the sandbox did not confirm the
+   sign-in reached the workload.
 
 ## Composition
 
@@ -96,4 +217,7 @@ requester can tolerate its absence.
 Presence is permission surface, represented as the type in the services
 list because there is no config. Adding the capability widens the
 grant. Optionality and display metadata do not change that permission.
-There is no implied network-policy or port grant.
+There is no implied network-policy or port grant. The host loopback
+listener a sign-in request opens belongs to the open-url grant, lasts
+only as long as [Sign-in callbacks](#sign-in-callbacks) allows, and
+publishes no port.
