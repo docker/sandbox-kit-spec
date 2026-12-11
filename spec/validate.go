@@ -507,6 +507,7 @@ var singletonCapabilities = map[string]bool{
 	CapabilityNetworkPolicyV2:          true,
 	CapabilityResources:                true,
 	CapabilityPrivileged:               true,
+	CapabilityGuestPID:                 true,
 	CapabilityGPU:                      true,
 	CapabilityKVM:                      true,
 	CapabilityFUSE:                     true,
@@ -605,6 +606,7 @@ func argvContains(argv []string, sub string) bool {
 var configlessCapabilities = map[string]bool{
 	CapabilityGitIdentity: true,
 	CapabilityPrivileged:  true,
+	CapabilityGuestPID:    true,
 	CapabilityKVM:         true,
 	CapabilityFUSE:        true,
 	CapabilityKitRegistry: true,

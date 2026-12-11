@@ -406,6 +406,8 @@ var waived = map[string]string{
 	"gpu@1/driver-contract":                          "vendor driver stacks are outside the fixture image; the suite judges device access only",
 	"gpu@1/before-startup":                           "the device probe runs through exec after create; startup-hook timing is not observed for GPUs yet",
 	"gpu@1/selection-scoped":                         "needs a known host GPU inventory the suite cannot assume",
+	"guest-pid@1/guest-namespace":                    "the adapter has no trusted guest-level reference for confirming the VM boundary from an in-workload observation",
+	"guest-pid@1/widening-gates":                     "TestGuestPIDSurfaceRequiresIndependentApproval checks the spec's grant diff; the adapter does not expose approval UX",
 	"fuse@1/widening-gates":                          "gate semantics are surface diffs, judged by the spec package's tests",
 	"resources@1/max-of-declarations":                "needs a multi-declaration fixture; not exercised yet",
 	"resources@1/never-undercut-workload":            "needs a multi-declaration fixture; not exercised yet",
