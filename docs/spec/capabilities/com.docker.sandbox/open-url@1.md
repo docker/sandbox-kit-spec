@@ -121,7 +121,9 @@ A conforming runtime:
 
 - **MUST**, for a sign-in request, listen on port N at every host <!-- tck: open-url@1/callback-listener -->
   loopback address the browser may use for the redirect's host
-  (`127.0.0.1` and `::1` for `localhost`) before the browser opens,
+  (`127.0.0.1` for `localhost`, and `::1` too when the host has an
+  IPv6 loopback; a host with IPv6 disabled has no `::1` for the browser
+  to use either) before the browser opens,
   and accept only a callback that carries the `state` the state rule
   below assigns to that sign-in. Holding only one address
   would let another host program on the other receive the code. It listens on N itself, never a remapped
