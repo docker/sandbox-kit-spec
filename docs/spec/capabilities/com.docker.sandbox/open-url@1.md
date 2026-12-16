@@ -122,8 +122,8 @@ A conforming runtime:
 - **MUST**, for a sign-in request, listen on port N at every host <!-- tck: open-url@1/callback-listener -->
   loopback address the browser may use for the redirect's host
   (`127.0.0.1` and `::1` for `localhost`) before the browser opens,
-  and accept only a callback that carries the host's `state` for that
-  sign-in, as the state rule below describes. Holding only one address
+  and accept only a callback that carries the `state` the state rule
+  below assigns to that sign-in. Holding only one address
   would let another host program on the other receive the code. It listens on N itself, never a remapped
   port: providers register a fixed loopback port (OpenAI's is 1455)
   and reject a redirect to any other. A callback with a different or
@@ -148,7 +148,12 @@ A conforming runtime:
   and the workload's `state` is put back before the callback is
   delivered, so the workload sees the value it chose. A late redirect
   meant for one sign-in can then not be accepted by another, even one
-  that reused the workload's `state`.
+  that reused the workload's `state`. A sign-in request whose URL also
+  carries a top-level `request` or `request_uri` parameter is opened
+  unchanged instead, and its callback is accepted on the workload's
+  own `state`: there the provider checks the `state` inside a signed
+  request object or keeps it itself, so replacing it would break the
+  sign-in. The reused-`state` refusal below still guards those.
 - **MUST** limit how long one sandbox holds a port with sign-ins that <!-- tck: open-url@1/callback-reservation-capped -->
   end without a callback: at most 30 minutes in any 60 minutes per
   port. A further sign-in request from that sandbox for the port is
@@ -253,9 +258,9 @@ exchange:
    JSON
    `{"error":"<message>","url":"<authorize URL>","callback":{"ticket":"<base64url>","port":N}}`
    and keeps the listener. `url` is the authorize URL as the host
-   would have opened it, carrying the host's `state`: the URL the
-   workload printed carries its own `state`, whose callback the host
-   no longer accepts. The helper prints the message and `url` for the
+   would have opened it, carrying the host's `state` where the host
+   replaced it: the URL the workload printed carries its own `state`,
+   whose callback the host then does not accept. The helper prints the message and `url` for the
    user to open by hand, exits nonzero, and collects as usual; the
    callback from that URL is accepted like any other.
 3. **Collect.** The helper sends `GET <endpoint>/callback` with
