@@ -706,6 +706,7 @@ var mutations = map[string][]string{
 	"open-url-signin-keeps-port-after-stop": {"open-url@1/callback-listener-closed", "open-url@1/callback-state-reuse-refused"},
 	"open-url-signin-accepts-reused-state":  {"open-url@1/callback-state-reuse-refused"},
 	"open-url-signin-reuse-unnamed-cause":   {"open-url@1/callback-state-reuse-refused"},
+	"open-url-signin-refuses-own-retry":     {"open-url@1/callback-state-reuse-refused"},
 
 	"clipboard-missing-read-helper":              {"clipboard@1/read-helpers", "clipboard@1/text-delivered", "clipboard@1/image-delivered"},
 	"clipboard-missing-workload-read-interface":  {"clipboard@1/read-helpers"},

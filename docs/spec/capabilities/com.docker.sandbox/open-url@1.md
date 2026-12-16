@@ -154,12 +154,16 @@ A conforming runtime:
   port. A further sign-in request from that sandbox for the port is
   refused with a message that names the port and when it frees, so a
   workload cannot keep a host port reserved by re-requesting it.
-- **MUST** refuse a sign-in request whose `state` equals that of an <!-- tck: open-url@1/callback-state-reuse-refused -->
-  active sign-in, or of one that ended in the last 15 minutes, on the
-  same port in any sandbox, before the browser opens, with a message
-  that names a reused `state` as the cause without repeating it. A
-  delayed redirect meant for the earlier sign-in would otherwise be
-  accepted by the new one.
+- **MUST** refuse a sign-in request whose `state` equals that of <!-- tck: open-url@1/callback-state-reuse-refused -->
+  another sandbox's sign-in on the same port, active or ended in the
+  last 15 minutes, or of one of the same sandbox's sign-ins on that
+  port that ended in the last 15 minutes. The refusal comes before the
+  browser opens, with a message that names a reused `state` as the
+  cause without repeating it. A delayed redirect meant for the earlier
+  sign-in would otherwise be accepted by the new one. The same
+  workload's newer request with the same `state` replaces its own
+  active sign-in instead, as the closing rule below describes, so a
+  client that retries its sign-in is not refused.
 - **MUST** deliver a callback only to the workload whose sign-in <!-- tck: open-url@1/callback-requester-only -->
   request started the listener, which then replays it to its own
   listener on guest loopback port N. No other workload, exec session,

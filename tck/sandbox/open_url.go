@@ -162,23 +162,35 @@ func openURLCallbackReleasedOnStop(ctx context.Context, e *Env) []report.Finding
 	if findings != nil {
 		return findings
 	}
-	return openURLAwaitRelease(ctx, e, holder, other, port)
+	_, findings = openURLAwaitRelease(ctx, e, holder, other, port)
+	return findings
 }
 
-// openURLCallbackStateReuseRefused has a second sandbox reuse the state of a
-// sign-in that just ended on the same port. Its first request, with a fresh
-// state, proves the port is free again, so the reused state is the only
-// reason left to refuse the second.
+// openURLCallbackStateReuseRefused has a second sandbox reuse the state of
+// another sandbox's sign-in that just ended on the same port. Its first
+// request, with a fresh state, proves the port is free again, and its retry
+// with that same state shows its own sign-in is replaced rather than
+// refused, so the reused state is the only reason left to refuse the last.
 func openURLCallbackStateReuseRefused(ctx context.Context, e *Env) []report.Finding {
 	holder, other, port, holderState, cleanup, findings := openURLHeldPort(ctx, e)
 	defer cleanup()
 	if findings != nil {
 		return findings
 	}
-	if findings := openURLAwaitRelease(ctx, e, holder, other, port); findings != nil {
+	otherState, findings := openURLAwaitRelease(ctx, e, holder, other, port)
+	if findings != nil {
 		return findings
 	}
-	res, err := openURLSignIn(ctx, e, other, port, holderState)
+	// A client that retries its own sign-in with the same state replaces
+	// it rather than being refused.
+	res, err := openURLSignIn(ctx, e, other, port, otherState)
+	if err != nil {
+		return []report.Finding{report.Failf("sign-in on port %d retrying its own active state: %v", port, err)}
+	}
+	if res.ExitCode != 0 {
+		return []report.Finding{report.Failf("a sandbox's retry of its own active sign-in on port %d with the same state was refused: %s", port, strings.TrimSpace(res.Stderr+res.Stdout))}
+	}
+	res, err = openURLSignIn(ctx, e, other, port, holderState)
 	if err != nil {
 		return []report.Finding{report.Failf("sign-in on port %d reusing an ended sign-in's state: %v", port, err)}
 	}
@@ -193,27 +205,28 @@ func openURLCallbackStateReuseRefused(ctx context.Context, e *Env) []report.Find
 
 // openURLAwaitRelease stops holder and waits for other's sign-in on port,
 // with a fresh state, to be accepted.
-func openURLAwaitRelease(ctx context.Context, e *Env, holder, other string, port int) []report.Finding {
+func openURLAwaitRelease(ctx context.Context, e *Env, holder, other string, port int) (string, []report.Finding) {
 	if err := e.Adapter.Stop(ctx, holder); err != nil {
-		return []report.Finding{report.Failf("stop the sandbox holding port %d: %v", port, err)}
+		return "", []report.Finding{report.Failf("stop the sandbox holding port %d: %v", port, err)}
 	}
 	// The listener closes with its sandbox; allow the host a bounded moment
 	// to finish closing after stop returns.
 	deadline := time.Now().Add(openURLReleaseWait)
 	for {
-		res, err := openURLSignIn(ctx, e, other, port, openURLState())
+		state := openURLState()
+		res, err := openURLSignIn(ctx, e, other, port, state)
 		if err != nil {
-			return []report.Finding{report.Failf("sign-in on port %d after the holder stopped: %v", port, err)}
+			return "", []report.Finding{report.Failf("sign-in on port %d after the holder stopped: %v", port, err)}
 		}
 		if res.ExitCode == 0 {
-			return nil
+			return state, nil
 		}
 		if time.Now().After(deadline) {
-			return []report.Finding{report.Failf("port %d stayed held for %s after the sandbox whose sign-in held it stopped: %s", port, openURLReleaseWait, strings.TrimSpace(res.Stderr))}
+			return "", []report.Finding{report.Failf("port %d stayed held for %s after the sandbox whose sign-in held it stopped: %s", port, openURLReleaseWait, strings.TrimSpace(res.Stderr))}
 		}
 		select {
 		case <-ctx.Done():
-			return []report.Finding{report.Failf("waiting for port %d to be released: %v", port, ctx.Err())}
+			return "", []report.Finding{report.Failf("waiting for port %d to be released: %v", port, ctx.Err())}
 		case <-time.After(time.Second):
 		}
 	}

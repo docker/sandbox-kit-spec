@@ -453,7 +453,11 @@ open_url_signin() {
   mkdir -p "$state/open-url-ports" "$state/open-url-states"
   # Every state a sign-in on this port used is remembered for the run,
   # which is shorter than the 15 minutes the page keeps an ended one.
-  if [ -n "$signin_state" ] && [ -f "$used" ] && grep -qxF "$signin_state" "$used" && [ "$broken" != open-url-signin-accepts-reused-state ]; then
+  # The same sandbox retrying its own active sign-in with the same state
+  # replaces it; any other match is a reuse.
+  own_retry=no
+  if [ -f "$held" ] && [ "$(cat "$held")" = "$id" ] && [ "$(cat "$held.state" 2>/dev/null)" = "$signin_state" ] && [ "$broken" != open-url-signin-refuses-own-retry ]; then own_retry=yes; fi
+  if [ "$own_retry" = no ] && [ -n "$signin_state" ] && [ -f "$used" ] && grep -qxF "$signin_state" "$used" && [ "$broken" != open-url-signin-accepts-reused-state ]; then
     if [ "$broken" = open-url-signin-reuse-unnamed-cause ]; then
       echo "xdg-open: this sign-in was refused" >&2
     else
@@ -475,6 +479,7 @@ open_url_signin() {
     fi
   fi
   printf '%s' "$id" >"$held"
+  printf '%s' "$signin_state" >"$held.state"
   if [ -n "$signin_state" ]; then printf '%s\n' "$signin_state" >>"$used"; fi
 }
 
