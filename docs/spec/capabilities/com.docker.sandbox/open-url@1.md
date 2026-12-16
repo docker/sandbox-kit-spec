@@ -175,9 +175,13 @@ A conforming runtime:
   or sandbox receives it.
 - **MUST** replay a callback only to a guest listener that belongs to <!-- tck: open-url@1/callback-recipient-verified -->
   a process that started the sign-in. When the request is made the
-  helper records those processes (its ancestors, excluding the init
-  process), and before replaying it checks that every guest listener
-  that loopback port N reaches belongs to one of them. A listener that
+  helper records those processes: its ancestors, with process 1
+  included only when it ran the helper directly, as a workload that is
+  its sandbox's main process does. Process 1 reached as a further
+  ancestor is not recorded, since it adopts every orphaned process and
+  would otherwise count as the starter of a sign-in it never made.
+  Before replaying, the helper checks that every guest listener that
+  loopback port N reaches belongs to one of them. A listener that
   belongs to another process, or whose owner cannot be read, does not
   count; the helper then does not replay, and the browser page says
   the code was not handed over because the program on port N did not
@@ -279,8 +283,9 @@ exchange:
    with the same ticket header and the workload listener's HTTP status
    as a decimal body, `0` when the replay got no HTTP response (the
    connection was refused, or no answer came in time), or `refused`
-   when no guest listener on N belongs to the sign-in's requester and
-   the helper did not replay. The report
+   when the recipient check above failed, because a listener that port
+   N reaches belongs to a process that did not start the sign-in or
+   its owner cannot be read, and the helper did not replay. The report
    acknowledges delivery, and the host uses it to tell the browser
    whether sign-in succeeded, was answered with an error, or never
    reached the workload. The helper gives up on its replay after 20
