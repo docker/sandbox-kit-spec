@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	mathrand "math/rand/v2"
 	"strconv"
@@ -81,16 +82,20 @@ const (
 
 // openURLSignIn asks sandbox id's helper to open an authorize URL whose
 // redirect is http://localhost:<port>/callback.
-func openURLSignIn(ctx context.Context, e *Env, id string, port int) (adapter.Result, error) {
+func openURLSignIn(ctx context.Context, e *Env, id string, port int, state string) (adapter.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, openURLSignInTimeout)
 	defer cancel()
-	return e.Adapter.Exec(ctx, id, "kit-tck-open-url", "signin", strconv.Itoa(port))
+	return e.Adapter.Exec(ctx, id, "kit-tck-open-url", "signin", strconv.Itoa(port), state)
 }
+
+// openURLState is a fresh, unpredictable state, as the page requires of a
+// workload for every sign-in.
+func openURLState() string { return "kit-tck-" + rand.Text() }
 
 // openURLHeldPort creates two isolated sandboxes and has the first one's
 // sign-in claim a port, then checks that the second is refused on it with a
 // message naming the port.
-func openURLHeldPort(ctx context.Context, e *Env) (holder, other string, port int, cleanup func(), findings []report.Finding) {
+func openURLHeldPort(ctx context.Context, e *Env) (holder, other string, port int, holderState string, cleanup func(), findings []report.Finding) {
 	opts := adapter.CreateOptions{OpenURLIsolated: true, OpenURLBudget: openURLSignInBudget}
 	// Without long-running@1 a runtime may stop a sandbox when its exec
 	// session ends, releasing the holder's port before the second sandbox
@@ -98,7 +103,7 @@ func openURLHeldPort(ctx context.Context, e *Env) (holder, other string, port in
 	kits := []string{"open-url-workload", "open-url", "long-running"}
 	holder, cleanupHolder, err := e.sandboxWith(ctx, kits, opts)
 	if err != nil {
-		return "", "", 0, cleanupHolder, []report.Finding{report.Failf("create with isolated host opener: %v", err)}
+		return "", "", 0, "", cleanupHolder, []report.Finding{report.Failf("create with isolated host opener: %v", err)}
 	}
 	other, cleanupOther, err := e.sandboxWith(ctx, kits, opts)
 	cleanup = func() {
@@ -106,73 +111,105 @@ func openURLHeldPort(ctx context.Context, e *Env) (holder, other string, port in
 		cleanupHolder()
 	}
 	if err != nil {
-		return "", "", 0, cleanup, []report.Finding{report.Failf("create second sandbox with isolated host opener: %v", err)}
+		return "", "", 0, "", cleanup, []report.Finding{report.Failf("create second sandbox with isolated host opener: %v", err)}
 	}
 
 	var refusals []string
 	for range openURLSignInAttempts {
 		candidate := openURLFirstDynamic + mathrand.IntN(openURLDynamicPorts)
-		res, err := openURLSignIn(ctx, e, holder, candidate)
+		state := openURLState()
+		res, err := openURLSignIn(ctx, e, holder, candidate, state)
 		if err != nil {
-			return "", "", 0, cleanup, []report.Finding{report.Failf("sign-in on port %d: %v", candidate, err)}
+			return "", "", 0, "", cleanup, []report.Finding{report.Failf("sign-in on port %d: %v", candidate, err)}
 		}
 		if res.ExitCode == 0 {
-			port = candidate
+			port, holderState = candidate, state
 			break
 		}
 		refusals = append(refusals, fmt.Sprintf("port %d: exit %d: %s", candidate, res.ExitCode, strings.TrimSpace(res.Stderr)))
 	}
 	if port == 0 {
-		return "", "", 0, cleanup, []report.Finding{report.Failf("no sign-in request was accepted on %d free-looking ports: %s", openURLSignInAttempts, strings.Join(refusals, "; "))}
+		return "", "", 0, "", cleanup, []report.Finding{report.Failf("no sign-in request was accepted on %d free-looking ports: %s", openURLSignInAttempts, strings.Join(refusals, "; "))}
 	}
 
-	res, err := openURLSignIn(ctx, e, other, port)
+	res, err := openURLSignIn(ctx, e, other, port, openURLState())
 	if err != nil {
-		return "", "", 0, cleanup, []report.Finding{report.Failf("second sandbox's sign-in on port %d: %v", port, err)}
+		return "", "", 0, "", cleanup, []report.Finding{report.Failf("second sandbox's sign-in on port %d: %v", port, err)}
 	}
 	if res.ExitCode == 0 {
-		return "", "", 0, cleanup, []report.Finding{report.Failf("a second sandbox's sign-in on port %d was accepted while another sandbox's sign-in held it", port)}
+		return "", "", 0, "", cleanup, []report.Finding{report.Failf("a second sandbox's sign-in on port %d was accepted while another sandbox's sign-in held it", port)}
 	}
 	if !strings.Contains(res.Stderr+res.Stdout, strconv.Itoa(port)) {
-		return "", "", 0, cleanup, []report.Finding{report.Failf("the refusal of a sign-in on held port %d does not name the port: %q", port, strings.TrimSpace(res.Stderr+res.Stdout))}
+		return "", "", 0, "", cleanup, []report.Finding{report.Failf("the refusal of a sign-in on held port %d does not name the port: %q", port, strings.TrimSpace(res.Stderr+res.Stdout))}
 	}
-	return holder, other, port, cleanup, nil
+	return holder, other, port, holderState, cleanup, nil
 }
 
 func openURLCallbackPortTaken(ctx context.Context, e *Env) []report.Finding {
-	_, _, _, cleanup, findings := openURLHeldPort(ctx, e)
+	_, _, _, _, cleanup, findings := openURLHeldPort(ctx, e)
 	defer cleanup()
 	return findings
 }
 
 // openURLCallbackReleasedOnStop judges the one closing condition the adapter
 // can drive: the sandbox stopping. Closing after delivery, on the timeout,
-// on inactivity, and on replacement need a host-side request to the
-// listener or a clock the adapter does not expose.
+// on inactivity, on replacement and on revocation need a host-side request
+// to the listener, a clock, or a revocation operation the adapter does not
+// expose.
 func openURLCallbackReleasedOnStop(ctx context.Context, e *Env) []report.Finding {
-	holder, other, port, cleanup, findings := openURLHeldPort(ctx, e)
+	holder, other, port, _, cleanup, findings := openURLHeldPort(ctx, e)
 	defer cleanup()
 	if findings != nil {
 		return findings
 	}
+	return openURLAwaitRelease(ctx, e, holder, other, port)
+}
+
+// openURLCallbackStateReuseRefused has a second sandbox reuse the state of a
+// sign-in that just ended on the same port. Its first request, with a fresh
+// state, proves the port is free again, so the reused state is the only
+// reason left to refuse the second.
+func openURLCallbackStateReuseRefused(ctx context.Context, e *Env) []report.Finding {
+	holder, other, port, holderState, cleanup, findings := openURLHeldPort(ctx, e)
+	defer cleanup()
+	if findings != nil {
+		return findings
+	}
+	if findings := openURLAwaitRelease(ctx, e, holder, other, port); findings != nil {
+		return findings
+	}
+	res, err := openURLSignIn(ctx, e, other, port, holderState)
+	if err != nil {
+		return []report.Finding{report.Failf("sign-in on port %d reusing an ended sign-in's state: %v", port, err)}
+	}
+	if res.ExitCode == 0 {
+		return []report.Finding{report.Failf("a sign-in on port %d reusing the state of a sign-in that ended moments ago was accepted", port)}
+	}
+	if !strings.Contains(strings.ToLower(res.Stderr+res.Stdout), "state") {
+		return []report.Finding{report.Failf("the refusal of a reused state on port %d does not name the cause: %q", port, strings.TrimSpace(res.Stderr+res.Stdout))}
+	}
+	return nil
+}
+
+// openURLAwaitRelease stops holder and waits for other's sign-in on port,
+// with a fresh state, to be accepted.
+func openURLAwaitRelease(ctx context.Context, e *Env, holder, other string, port int) []report.Finding {
 	if err := e.Adapter.Stop(ctx, holder); err != nil {
 		return []report.Finding{report.Failf("stop the sandbox holding port %d: %v", port, err)}
 	}
 	// The listener closes with its sandbox; allow the host a bounded moment
 	// to finish closing after stop returns.
 	deadline := time.Now().Add(openURLReleaseWait)
-	var last string
 	for {
-		res, err := openURLSignIn(ctx, e, other, port)
+		res, err := openURLSignIn(ctx, e, other, port, openURLState())
 		if err != nil {
 			return []report.Finding{report.Failf("sign-in on port %d after the holder stopped: %v", port, err)}
 		}
 		if res.ExitCode == 0 {
 			return nil
 		}
-		last = strings.TrimSpace(res.Stderr)
 		if time.Now().After(deadline) {
-			return []report.Finding{report.Failf("port %d stayed held for %s after the sandbox whose sign-in held it stopped: %s", port, openURLReleaseWait, last)}
+			return []report.Finding{report.Failf("port %d stayed held for %s after the sandbox whose sign-in held it stopped: %s", port, openURLReleaseWait, strings.TrimSpace(res.Stderr))}
 		}
 		select {
 		case <-ctx.Done():

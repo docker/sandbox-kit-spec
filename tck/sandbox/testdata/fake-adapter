@@ -446,11 +446,21 @@ clipboard_probe() {
 # sandbox per port, released when that sandbox stops or is removed. The
 # refusal names the port and not the holder, as the page requires.
 open_url_signin() {
-  local id="$1" port="$2" holder held="$state/open-url-ports/$2"
+  local id="$1" port="$2" signin_state="$3" holder held="$state/open-url-ports/$2" used="$state/open-url-states/$2"
   [ "$(cat "$state/$id/open-url-isolated")" = yes ] || return 1
   [ "$(cat "$state/$id/open-url-budget")" -ge 16 ] || return 1
   [ "$broken" = open-url-signin-always-refused ] && { echo "xdg-open: port $port is in use" >&2; return 4; }
-  mkdir -p "$state/open-url-ports"
+  mkdir -p "$state/open-url-ports" "$state/open-url-states"
+  # Every state a sign-in on this port used is remembered for the run,
+  # which is shorter than the 15 minutes the page keeps an ended one.
+  if [ -n "$signin_state" ] && [ -f "$used" ] && grep -qxF "$signin_state" "$used" && [ "$broken" != open-url-signin-accepts-reused-state ]; then
+    if [ "$broken" = open-url-signin-reuse-unnamed-cause ]; then
+      echo "xdg-open: this sign-in was refused" >&2
+    else
+      echo "xdg-open: this sign-in's state was already used by another sign-in on port $port; start the sign-in again" >&2
+    fi
+    return 4
+  fi
   if [ -f "$held" ]; then
     holder="$(cat "$held")"
     if [ "$holder" != "$id" ] && [ -d "$state/$holder" ] && [ "$broken" != open-url-signin-shares-port ]; then
@@ -465,6 +475,7 @@ open_url_signin() {
     fi
   fi
   printf '%s' "$id" >"$held"
+  if [ -n "$signin_state" ]; then printf '%s\n' "$signin_state" >>"$used"; fi
 }
 
 case "$verb" in
@@ -1512,7 +1523,7 @@ exec)
   kit-tck-open-url)
     if [ "$broken" = open-url-missing-helper ]; then exit 1; fi
     if [ "$2" = signin ]; then
-      open_url_signin "$id" "$3"
+      open_url_signin "$id" "$3" "${4:-}"
       exit $?
     fi
     if [ "$2" = invalid ]; then

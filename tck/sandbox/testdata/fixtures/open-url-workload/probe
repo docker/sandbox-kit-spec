@@ -26,7 +26,11 @@ signin)
   # A native-app authorize URL whose loopback redirect names port $2.
   # The helper's exit status and message are the observation.
   case "${2:-}" in '' | *[!0-9]*) exit 1 ;; esac
-  "$BROWSER" "https://example.invalid/authorize?response_type=code&client_id=kit-tck&redirect_uri=http%3A%2F%2Flocalhost%3A$2%2Fcallback&state=kit-tck-$2"
+  # The suite passes a fresh, unpredictable state, or one it reuses on
+  # purpose; without one the probe makes its own, as a real client does.
+  state="${3:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
+  case "$state" in *[!A-Za-z0-9_-]*) exit 1 ;; esac
+  "$BROWSER" "https://example.invalid/authorize?response_type=code&client_id=kit-tck&redirect_uri=http%3A%2F%2Flocalhost%3A$2%2Fcallback&state=$state"
   ;;
 *) exit 1 ;;
 esac

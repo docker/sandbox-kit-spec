@@ -264,9 +264,13 @@ var waived = map[string]string{
 	// the host side or reads what the isolated opener was given, so these
 	// duties cannot be driven yet. The port refusal and release on stop are
 	// observed through the guest helper's result instead.
-	"open-url@1/callback-listener":       "the adapter has no operation that sends a request to a host loopback port, so neither the listener nor its state check can be exercised",
-	"open-url@1/callback-requester-only": "delivering a callback needs a host-side request to the listener, which the adapter cannot make",
-	"open-url@1/callback-exchange":       "the adapter has no raw host-service connection to observe the helper's requests and the host's responses",
+	"open-url@1/callback-listener":           "the adapter has no operation that sends a request to a host loopback port, so neither the listener nor its state check can be exercised",
+	"open-url@1/callback-requester-only":     "delivering a callback needs a host-side request to the listener, which the adapter cannot make",
+	"open-url@1/callback-exchange":           "the adapter has no raw host-service connection to observe the helper's requests and the host's responses",
+	"open-url@1/callback-recipient-verified": "a callback reaches the helper only after a host-side request to the listener, which the adapter cannot make",
+	"open-url@1/callback-state-wrapped":      "the adapter cannot read the URL the isolated opener was given or send a host-side request carrying a state, so neither the replacement nor the mapping back is observable",
+	"open-url@1/callback-reservation-capped": "the limit spans 30 minutes of a 60-minute window, which the suite cannot advance; the adapter exposes no clock",
+	"open-url@1/fresh-state":                 "a workload duty: neither suite observes how a workload chooses its state; the runtime's reuse refusal, which is checked, catches a repeat",
 
 	"clipboard@1/guest-interface":  "the runtime probe checks helper discovery in the workload and exec sessions; hook availability and ordering remain unobserved without requiring lifecycle support",
 	"clipboard@1/other-types":      "SHOULD; the isolated clipboard models only the text and PNG every runtime bridges",
