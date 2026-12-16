@@ -189,6 +189,17 @@ runtimes reject explicit `off` and interpret omission as read-only, so
 consumers need a matching draft runtime and library. Kits that need host
 skills explicitly select `readonly` or `readwrite`.
 
+The in-place `open-url@1` addition of sign-in callback delivery uses
+this exception, approved by maintainer @cdupuis in review of
+[pull request #283](https://github.com/docker/sandbox-kit-spec/pull/283).
+A runtime now receives a native-app OAuth callback on the host's own
+loopback port and hands it only to the workload that started the
+sign-in. Descriptor fields, capability config, and `schemaVersion` are
+unchanged. Runtimes built to the earlier page do not deliver callbacks,
+so sign-in inside their sandboxes keeps failing as before. A runtime
+that adopts the change delivers sign-in codes to sandboxes granted
+`open-url@1` before it, without a new gate decision.
+
 The exception ends with the first stable specification release. After
 that, changes to shipped capability meanings, defaults, permitted
 values, reconciliation, or persistent-state transitions require a new

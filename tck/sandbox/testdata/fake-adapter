@@ -442,6 +442,31 @@ clipboard_probe() {
   esac
 }
 
+# open_url_signin models the host listener a sign-in request claims: one
+# sandbox per port, released when that sandbox stops or is removed. The
+# refusal names the port and not the holder, as the page requires.
+open_url_signin() {
+  local id="$1" port="$2" holder held="$state/open-url-ports/$2"
+  [ "$(cat "$state/$id/open-url-isolated")" = yes ] || return 1
+  [ "$(cat "$state/$id/open-url-budget")" -ge 16 ] || return 1
+  [ "$broken" = open-url-signin-always-refused ] && { echo "xdg-open: port $port is in use" >&2; return 4; }
+  mkdir -p "$state/open-url-ports"
+  if [ -f "$held" ]; then
+    holder="$(cat "$held")"
+    if [ "$holder" != "$id" ] && [ -d "$state/$holder" ] && [ "$broken" != open-url-signin-shares-port ]; then
+      if [ "$(cat "$state/$holder/status" 2>/dev/null)" != stopped ] || [ "$broken" = open-url-signin-keeps-port-after-stop ]; then
+        if [ "$broken" = open-url-signin-unnamed-port ]; then
+          echo "xdg-open: this sign-in's port is in use by another sign-in or another program" >&2
+        else
+          echo "xdg-open: port $port on this computer is in use by another sign-in or another program; finish that sign-in or close that program, then try again" >&2
+        fi
+        return 4
+      fi
+    fi
+  fi
+  printf '%s' "$id" >"$held"
+}
+
 case "$verb" in
 capabilities)
   if [ -n "$claims" ]; then echo "$claims" | tr ',' '\n'; fi
@@ -1486,6 +1511,10 @@ exec)
     ;;
   kit-tck-open-url)
     if [ "$broken" = open-url-missing-helper ]; then exit 1; fi
+    if [ "$2" = signin ]; then
+      open_url_signin "$id" "$3"
+      exit $?
+    fi
     if [ "$2" = invalid ]; then
       [ "$(cat "$dir/open-url-isolated")" = yes ] || exit 1
       [ "$(cat "$dir/open-url-budget")" -ge 28 ] || exit 1
