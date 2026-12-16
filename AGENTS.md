@@ -260,6 +260,14 @@ anchor, and the guard will tell you which.
 
 ## Things not to do
 
+- Do not publish internal codebase details. This repository is public,
+  so everything in it, and every pull request description, comment,
+  review reply, and commit message, is readable by anyone. Do not name
+  private repositories, their pull requests, file paths, functions, or
+  internal components, and do not paste their code or logs. Describe the
+  contract and a runtime's observable behavior instead; evidence that
+  lives in a private codebase stays there. An edited comment keeps its
+  earlier text in the public edit history, so check before posting.
 - Do not push images or tags. `kit:push` refuses without `REGISTRY`, and
   `frontend:push` refuses without `FRONTEND_PUSH_OK=1`, because
   `docker/sandbox-kit:<tag>` is a public syntax reference that every
