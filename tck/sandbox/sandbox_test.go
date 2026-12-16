@@ -235,6 +235,8 @@ func TestBackingAgentCloseWithIdleClient(t *testing.T) {
 // requirement — the two network-policy versions state the same duty about
 // the host lists — and dropping it has to fail every one of them.
 var mutations = map[string][]string{
+	"audio-playback-both":                                      {"audio-playback@1/independent-grant"},
+	"audio-capture-both":                                       {"audio-capture@1/independent-grant"},
 	"display-missing-selection":                                {"display@1/session-type"},
 	"display-missing-grant":                                    {"display@1/session-type"},
 	"display-absent-session":                                   {"display@1/session-type"},

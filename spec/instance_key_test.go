@@ -122,6 +122,8 @@ func TestArityOf(t *testing.T) {
 		CapabilityLongRunning:              AritySingleton,
 		CapabilityAutoRestart:              AritySingleton,
 		CapabilityOpenURL:                  AritySingleton,
+		CapabilityAudioPlayback:            AritySingleton,
+		CapabilityAudioCapture:             AritySingleton,
 		CapabilityDisplay:                  AritySingleton,
 		CapabilityClipboard:                AritySingleton,
 		CapabilityGitIdentity:              AritySingleton,
