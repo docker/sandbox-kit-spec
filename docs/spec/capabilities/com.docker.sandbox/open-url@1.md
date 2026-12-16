@@ -246,10 +246,14 @@ exchange:
    pointing at the host's diagnostics. The helper prints the body and
    exits nonzero in each case. When the listener started but the
    browser could not be opened, the host instead answers `502` with
-   JSON `{"error":"<message>","callback":{"ticket":"<base64url>","port":N}}`
-   and keeps the listener, because a user who opens the URL by hand
-   still needs the callback; the helper prints the message, exits
-   nonzero, and collects as usual.
+   JSON
+   `{"error":"<message>","url":"<authorize URL>","callback":{"ticket":"<base64url>","port":N}}`
+   and keeps the listener. `url` is the authorize URL as the host
+   would have opened it, carrying the host's `state`: the URL the
+   workload printed carries its own `state`, whose callback the host
+   no longer accepts. The helper prints the message and `url` for the
+   user to open by hand, exits nonzero, and collects as usual; the
+   callback from that URL is accepted like any other.
 3. **Collect.** The helper sends `GET <endpoint>/callback` with
    `X-Sbx-Open-Url-Ticket: <ticket>`. As soon as a callback is
    available the host answers `200` with the callback URL, the
