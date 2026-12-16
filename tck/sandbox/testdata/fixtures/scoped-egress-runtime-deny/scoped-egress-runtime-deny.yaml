@@ -1,0 +1,26 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Runtime deny scoped out of install
+description: Allows one host during install and denies it at runtime, so a runtime deny applied before install ends is observable
+capabilities:
+  # Optional for the same reason scoped-egress is: each check is gated on
+  # the claim that provides the behavior it judges.
+  #
+  # Its own host, not scoped-egress's install-only one: a runtime deny on
+  # that host would refuse its post-install probe whether or not install
+  # grants leaked.
+  - type: com.docker.sandbox/network-policy@1
+    optional: true
+    config:
+      install:
+        allow: [www.example.org]
+      runtime:
+        deny: [www.example.org]
+
+  - type: com.docker.sandbox/lifecycle@1
+    optional: true
+    config:
+      install:
+        - command: sh -c 'kit-tck-probe https://www.example.org; case $? in 0) r=reachable ;; 7) r=blocked ;; *) r=unobserved ;; esac; echo $r > /var/tmp/install-runtime-denied-egress'
+          description: Records whether the install-allowed, runtime-denied domain was open during install

@@ -1,0 +1,6 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "com.docker.sandbox/guest-pid@1",
+  "description": "Requests the sandbox VM's initial PID namespace. The capability takes no config.",
+  "not": {}
+}

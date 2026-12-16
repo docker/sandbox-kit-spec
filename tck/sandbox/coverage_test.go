@@ -105,9 +105,13 @@ var covers = map[string][]string{
 	// host and require the 403 the page mandates.
 	"network-policy@2/deny-by-default":      {"network-policy@1/deny-by-default"},
 	"network-policy@2/install-phase-scoped": {"network-policy@1/install-phase-scoped", "lifecycle@1/install-network-scope-held"},
-	"network-policy@2/http-method-enforced": {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
-	"network-policy@2/http-path-enforced":   {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
-	"network-policy@2/http-deny-precedence": {"network-policy@2/refusal-is-403"},
+	"network-policy@2/runtime-phase-scoped": {"network-policy@1/runtime-phase-scoped"},
+	// The anchor names both lists; these judge its deny half.
+	"network-policy@1/runtime-deny-phase-scoped": {"network-policy@1/runtime-phase-scoped"},
+	"network-policy@2/runtime-deny-phase-scoped": {"network-policy@1/runtime-phase-scoped"},
+	"network-policy@2/http-method-enforced":      {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
+	"network-policy@2/http-path-enforced":        {"network-policy@2/bounded-host-refused-outside-rules", "network-policy@2/refusal-is-403"},
+	"network-policy@2/http-deny-precedence":      {"network-policy@2/refusal-is-403"},
 
 	// The refusal probe composes one required fixture per unclaimed
 	// well-known type, which is lifecycle's refusal duty exercised for
@@ -418,6 +422,8 @@ var waived = map[string]string{
 	"gpu@1/driver-contract":                          "vendor driver stacks are outside the fixture image; the suite judges device access only",
 	"gpu@1/before-startup":                           "the device probe runs through exec after create; startup-hook timing is not observed for GPUs yet",
 	"gpu@1/selection-scoped":                         "needs a known host GPU inventory the suite cannot assume",
+	"guest-pid@1/guest-namespace":                    "the adapter has no trusted guest-level reference for confirming the VM boundary from an in-workload observation",
+	"guest-pid@1/widening-gates":                     "TestGuestPIDSurfaceRequiresIndependentApproval checks the spec's grant diff; the adapter does not expose approval UX",
 	"fuse@1/widening-gates":                          "gate semantics are surface diffs, judged by the spec package's tests",
 	"resources@1/max-of-declarations":                "needs a multi-declaration fixture; not exercised yet",
 	"resources@1/never-undercut-workload":            "needs a multi-declaration fixture; not exercised yet",

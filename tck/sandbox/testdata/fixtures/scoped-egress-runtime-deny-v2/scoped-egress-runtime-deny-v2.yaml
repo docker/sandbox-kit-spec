@@ -1,0 +1,20 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Runtime deny scoped out of install (network-policy@2)
+description: The scoped-egress-runtime-deny policy stated as @2 with bare entries, so the phase boundary @2 inherits from @1 is observable on a kit declaring @2
+capabilities:
+  - type: com.docker.sandbox/network-policy@2
+    optional: true
+    config:
+      install:
+        allow: [www.example.org]
+      runtime:
+        deny: [www.example.org]
+
+  - type: com.docker.sandbox/lifecycle@1
+    optional: true
+    config:
+      install:
+        - command: sh -c 'kit-tck-probe https://www.example.org; case $? in 0) r=reachable ;; 7) r=blocked ;; *) r=unobserved ;; esac; echo $r > /var/tmp/install-runtime-denied-egress'
+          description: Records whether the install-allowed, runtime-denied domain was open during install

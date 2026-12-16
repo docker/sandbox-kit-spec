@@ -68,6 +68,11 @@ A conforming runtime:
   the composition's [lifecycle install hooks](lifecycle@1.md) run, and
   **closed before the workload's entrypoint starts**. Install-phase grants
   are unreachable from the running agent.
+- **MUST** scope the runtime lists to the runtime phase only: while <!-- tck: network-policy@1/runtime-phase-scoped -->
+  install hooks run, egress is judged by the install lists alone. A host
+  only the runtime lists allow is refused during install, and a runtime
+  `deny` entry does not apply there. A Kit that needs a host in both
+  phases lists it in both.
 - **MUST** enforce at a boundary the sandbox cannot bypass (typically a <!-- tck: network-policy@1/unbypassable-boundary -->
   host-side proxy the container's egress is forced through), not by
   in-container configuration the workload could rewrite.
