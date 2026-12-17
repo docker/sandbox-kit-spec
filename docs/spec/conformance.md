@@ -36,6 +36,22 @@ how it is written. An adapter **MAY** be a shell script.
 kit-tck runtime --adapter ./my-runtime-adapter
 ```
 
+`--only <entries>` and `--skip <entries>` narrow a run to part of the
+suite, for a runtime still working toward its claims. Each takes
+comma-separated entries and may repeat. An entry selects the check whose
+requirement id equals it, or every check whose id starts with the entry
+followed by `/`: `ssh-agent@1` selects `ssh-agent@1/agent-reachable`,
+and `SPEC-v3 §6` selects `SPEC-v3 §6/env-expanded` but not
+`SPEC-v3 §6.1/…`. A check runs when `--only` is empty or selects it, and
+`--skip` does not. A check left out is reported as skipped with
+`deselected by --only` or `deselected by --skip`, and never reaches the
+adapter. An entry that selects no check fails the run before the adapter
+is invoked, so a typo or an id renamed between releases is caught rather
+than silently ignored. Claim gating is unchanged: a selected check on an
+unclaimed type still skips. Leaving a type out of `capabilities` is not
+a substitute, because the suite asserts that a Kit requiring an
+unclaimed type is refused.
+
 ### 2.1 Invocation
 
 The suite invokes the adapter as `<adapter> <verb> [arguments…]`. An

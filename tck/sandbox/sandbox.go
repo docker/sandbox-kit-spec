@@ -25,6 +25,14 @@ type Env struct {
 	// Secret is the value bound for the fixture credential service, so a
 	// leak is detected by comparison rather than by how it is spelled.
 	Secret string
+	// Only and Skip select which checks run, as kit-tck runtime's --only
+	// and --skip do: an entry names a requirement id or a prefix of one
+	// ending before a "/". A check runs when Only is empty or an entry
+	// matches it, and no Skip entry does. Every entry has to match some
+	// check, so a typo or an id renamed between releases fails the run
+	// rather than silently selecting nothing.
+	Only []string
+	Skip []string
 
 	// leaked records sandboxes cleanup could not remove, so a suite that
 	// left state behind says so instead of hiding it.
@@ -181,7 +189,8 @@ func (c check) firstUnclaimed(e *Env) string {
 	return ""
 }
 
-// Run judges a runtime against every check it claims to be subject to.
+// Run judges a runtime against every check it claims to be subject to,
+// narrowed by e.Only and e.Skip.
 func Run(ctx context.Context, e *Env) (report.Report, error) {
 	return runChecks(ctx, e, checks)
 }
@@ -194,6 +203,9 @@ func runChecks(ctx context.Context, e *Env, selected []check) (rep report.Report
 	}
 	if e.Fixtures == nil {
 		return report.Report{}, fmt.Errorf("no fixture resolver; use Fixtures(root) or MaterializeFixtures")
+	}
+	if err := e.checkSelection(selected); err != nil {
+		return report.Report{}, err
 	}
 	// The adapter learns the known values from its environment: that is
 	// how it binds the secret, seeds the skill, and how the sentinel gets
@@ -270,6 +282,10 @@ func runChecks(ctx context.Context, e *Env, selected []check) (rep report.Report
 		}
 	}()
 	for _, c := range selected {
+		if flag := e.deselectedBy(c.requirement); flag != "" {
+			rep.Add(c.requirement, c.requirement, report.Skipf("deselected by %s", flag))
+			continue
+		}
 		if unclaimed := c.firstUnclaimed(e); unclaimed != "" {
 			rep.Add(c.requirement, c.requirement,
 				report.Skipf("runtime does not claim %s", unclaimed))
