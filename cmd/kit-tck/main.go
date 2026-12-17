@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/docker/sandbox-kit-spec/v3/internal/version"
@@ -72,6 +73,9 @@ usage:
                                    when the images differ)
   kit-tck runtime --adapter <path> [--fixtures <dir>]
                                     check a runtime through its adapter
+    --only <ids> / --skip <ids>    run only / leave out the checks these
+                                   requirement ids or id/ prefixes select
+                                   (comma-separated, repeatable)
   kit-tck version                  print the build version and revision
 
 reporting:
@@ -172,6 +176,9 @@ func runRuntime(args []string) error {
 	fixtures := fs.String("fixtures", "", "directory holding the suite's fixture kits (default: the shipped ones)")
 	timeout := fs.Duration("timeout", 30*time.Minute,
 		"overall deadline for the run; a hanging adapter fails with a timeout instead of hanging the suite")
+	var only, skip entryList
+	fs.Var(&only, "only", "run only the checks these requirement ids or prefixes select")
+	fs.Var(&skip, "skip", "do not run the checks these requirement ids or prefixes select")
 	presentation, _, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -194,6 +201,8 @@ func runRuntime(args []string) error {
 	rep, err := tcksandbox.Run(ctx, &tcksandbox.Env{
 		Adapter:  adapter.New(*path),
 		Fixtures: tcksandbox.Fixtures(root),
+		Only:     only,
+		Skip:     skip,
 	})
 	if err != nil {
 		// A timeout is the harness's verdict on responsiveness, not a
@@ -206,6 +215,22 @@ func runRuntime(args []string) error {
 	judged := outcome{suite: "runtime", target: *path}
 	judged.add("", rep)
 	return presentation.write(os.Stdout, judged)
+}
+
+// entryList collects --only and --skip entries. Requirement ids hold
+// spaces and "§" but never a comma, so a comma separates entries; empty
+// ones are dropped so a CI job can pass `--only "$VAR"` with VAR unset.
+type entryList []string
+
+func (l *entryList) String() string { return strings.Join(*l, ",") }
+
+func (l *entryList) Set(value string) error {
+	for _, entry := range strings.Split(value, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			*l = append(*l, entry)
+		}
+	}
+	return nil
 }
 
 // platformOf names the image a report covers, when the artifact came from
