@@ -788,6 +788,7 @@ retain_selection() {
 	local ssh_optional="" ssh_required_kit=""
 	local version optional path
 	local surface='{}'
+	rm -f "$state/$id.selection-unobservable"
 	# Host skills mode/store narrow access; they do not skip the destination
 	# record. Accepted so recreate can pass the same create-time inputs.
 	: "$skills_mode" "$skills_store"
@@ -854,7 +855,12 @@ retain_selection() {
 		if rejected_capability com.docker.sandbox/git-identity@1; then
 			skipped+=("$(selection_record git-identity-optional capabilities[0])")
 		else
-			selected+=("$(selection_record git-identity-optional)")
+			# sbx skips an optional identity the host cannot supply while
+			# the sandbox still starts, and reports neither outcome, so
+			# create's success proves no grant.
+			rm -f "$state/$id.selection.json"
+			printf 'sbx does not report whether the optional com.docker.sandbox/git-identity@1 entry was granted\n' >"$state/$id.selection-unobservable"
+			return 0
 		fi
 	fi
 
@@ -905,7 +911,8 @@ forget_sandbox_state() {
 	rm -f "$state/$id.create" "$state/$id.ssh-agent" \
 		"$state/$id.kits" \
 		"$state/$id.skills-mode" "$state/$id.skills-store" \
-		"$state/$id.selection.json" "$state/$id.selection-policy"
+		"$state/$id.selection.json" "$state/$id.selection-unobservable" \
+		"$state/$id.selection-policy"
 	rm -rf "$state/$id.exact-context"
 }
 
@@ -1218,6 +1225,9 @@ recreate)
 
 selection)
 	prepare_state
+	if [ -f "$state/$1.selection-unobservable" ]; then
+		die "$(cat "$state/$1.selection-unobservable")"
+	fi
 	[ -f "$state/$1.selection.json" ] ||
 		die "no selection retained for $1; create must succeed before selection is observed"
 	cat "$state/$1.selection.json"

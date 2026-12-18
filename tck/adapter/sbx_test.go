@@ -419,6 +419,25 @@ func TestSbxUnclaimedHostGrantsReachSbx(t *testing.T) {
 	}
 }
 
+// sbx skips an optional identity the host cannot supply while the sandbox
+// still starts, and reports neither outcome, so a successful create proves
+// no grant: selection says it cannot tell rather than inventing a record.
+func TestSbxOptionalGitIdentitySelectionIsUnobservable(t *testing.T) {
+	a, _ := selectionAdapter(t, "com.docker.sandbox/git-identity@1")
+	id, err := a.Create(t.Context(), []string{"workload", "git-identity-optional"}, CreateOptions{})
+	require.NoError(t, err)
+	_, err = a.Selection(t.Context(), id)
+	require.ErrorContains(t, err, "does not report whether the optional com.docker.sandbox/git-identity@1 entry was granted")
+	// A rejection decides the entry, so recreate can record it again.
+	require.NoError(t, a.RejectCapabilities(t.Context(), id, "com.docker.sandbox/git-identity@1"))
+	require.NoError(t, a.Recreate(t.Context(), id))
+	state, err := a.Selection(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, state.Selection.Skipped, 1)
+	require.Equal(t, []string{"capabilities[0]"}, state.Selection.Skipped[0].Rejected)
+	require.NoError(t, a.Remove(t.Context(), id))
+}
+
 func TestSbxSSHAgentOptionalSelectionRecords(t *testing.T) {
 	t.Run("skipped-without-agent", func(t *testing.T) {
 		a, _ := selectionAdapter(t, "com.docker.sandbox/ssh-agent@1")
