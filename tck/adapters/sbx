@@ -87,23 +87,35 @@ marker_line="Placed by tck/adapters/sbx"
 #   the FUSE contributors and service; until then a required fuse@1 is
 #   an unclaimed type, judged only by the required-unclaimed check.
 #
-#   ssh-agent@1 is present because a v3 kit set reaches the host agent
-#   only through its grant: the daemon decides the phase grants at
-#   create, filters the relay to listing/signing/session-bind, and
-#   refuses a required grant when no backing agent is available. create
-#   accepts --ssh-agent as the suite's socket (exported as SSH_AUTH_SOCK
-#   for sbx's client-socket path) and --ssh-known-hosts as the host keys
-#   authenticate destinations are matched against.
+#   ssh-agent@1 is absent because the suite's known hosts cannot be
+#   bound per create. The daemon matches authenticate destinations
+#   against its own user's ~/.ssh/known_hosts and
+#   /etc/ssh/ssh_known_hosts, and sbx has no create option or request
+#   field naming others; writing the suite's keys into those files
+#   would alter the user's real settings. create refuses
+#   --ssh-known-hosts. The agent itself does bind per create:
+#   --ssh-agent is exported as SSH_AUTH_SOCK for sbx's client-socket
+#   path, so a claim override still runs the checks needing no known
+#   hosts.
 #
-#   git-identity@1 is present because a v3 kit set receives the runtime
-#   author identity only when it asks: pinned at create, kept across
-#   restart/recreate while the set still requests it, and refused when
-#   a required grant has no usable pair. create accepts
-#   --git-identity-config as the suite-owned binding (or off). The
-#   adapter retains create-time selected/skipped records (and an empty
-#   surface when a partially supported optional group is skipped): sbx
-#   inspect does not yet expose retained selection, so `selection`
-#   returns that retained decision rather than reselecting.
+#   git-identity@1 is absent because no per-create identity binding
+#   exists either. The daemon pins the pair at create from the host
+#   workspace repository, falling back to its own process's global Git
+#   config, and no create option or request field carries one. A
+#   GIT_CONFIG_GLOBAL on the sbx call reaches only the CLI's selection,
+#   not the daemon that grants, and neither path can withhold the pair
+#   (`off`) or keep an incomplete one from being filled from the global
+#   config. create refuses --git-identity-config.
+#
+#   sbx grants both types itself, and an unclaimed one is not the
+#   adapter's to refuse: a kit requesting it reaches sbx, so
+#   required-unclaimed-refused judges sbx's own answer. A failure there
+#   is the finding that sbx implements types this adapter cannot
+#   exercise. The adapter retains create-time selected/skipped records
+#   (and an empty surface when a partially supported optional group is
+#   skipped): sbx inspect does not yet
+#   expose retained selection, so `selection` returns that retained
+#   decision rather than reselecting.
 #
 #   sbx@1 is present for the opposite reason of the absences above: it
 #   is the platform contract this runtime is named for, so a duty it
@@ -117,9 +129,7 @@ com.docker.sandbox/network-policy@2
 com.docker.sandbox/agent-context@1
 com.docker.sandbox/agent-skills@1
 com.docker.sandbox/resources@1
-com.docker.sandbox/privileged@1
-com.docker.sandbox/ssh-agent@1
-com.docker.sandbox/git-identity@1"
+com.docker.sandbox/privileged@1"
 
 # Which failures are refusals. The distinction is load-bearing: several
 # requirements are satisfied only by refusing something, and an adapter
@@ -709,8 +719,7 @@ refuse_rejected_required() {
 	done
 }
 
-# Drop create argv pairs the current rejects omit: identity/known-hosts
-# when those types are rejected, and --kit mixins for optional fixtures.
+# Drop the --kit mixins the current rejects omit for optional fixtures.
 # Remembered argv always places mixins under --kit; the sandbox kit stays.
 filter_argv_for_rejects() {
 	local id="$1"
@@ -721,22 +730,6 @@ filter_argv_for_rejects() {
 		arg="$1"
 		next="${2:-}"
 		case "$arg" in
-		--git-identity-config)
-			if rejected_capability com.docker.sandbox/git-identity@1; then
-				shift 2
-				continue
-			fi
-			out+=("$arg" "$next")
-			shift 2
-			;;
-		--ssh-known-hosts)
-			if rejected_capability com.docker.sandbox/ssh-agent@1; then
-				shift 2
-				continue
-			fi
-			out+=("$arg" "$next")
-			shift 2
-			;;
 		--kit)
 			if omit_rejected_optional_kit "$next" || omit_unsatisfiable_group_kit "$next"; then
 				shift 2
@@ -775,38 +768,6 @@ refuse_exact_context_recreate_conflict() {
 	fi
 }
 
-# Snapshot a usable identity binding into adapter-owned state so recreate
-# cannot pick up suite edits to the original --git-identity-config file.
-# Prints the path (or off) to pass to sbx create / retain_selection.
-snapshot_git_identity() {
-	local id="$1" config="$2" name="" email="" snap
-	if [ -z "$config" ]; then
-		return 0
-	fi
-	if [ "$config" = off ]; then
-		printf 'off\n' >"$state/$id.git-identity-config"
-		printf 'off\n'
-		return 0
-	fi
-	# NUL-delimited reads preserve newlines in the values; command
-	# substitution would strip trailing newlines from the selected pair.
-	IFS= read -r -d '' name < <(git config --file "$config" --null --get user.name 2>/dev/null) || true
-	IFS= read -r -d '' email < <(git config --file "$config" --null --get user.email 2>/dev/null) || true
-	if [ -n "$name" ] && [ -n "$email" ]; then
-		snap="$state/$id.git-identity-snapshot"
-		# Git's writer escapes quotes, backslashes, tabs and newlines as
-		# config data without importing unrelated source settings.
-		git config --file "$snap" user.name "$name" || return
-		git config --file "$snap" user.email "$email" || return
-		printf '%s\n' "$snap" >"$state/$id.git-identity-config"
-		printf '%s\n' "$snap"
-		return 0
-	fi
-	# Incomplete: keep the suite path so create can refuse or skip.
-	printf '%s\n' "$config" >"$state/$id.git-identity-config"
-	printf '%s\n' "$config"
-}
-
 # Retain the create-time selection the suite's `selection` verb reads.
 # sbx inspect does not yet expose retained selected/skipped records or an
 # effective surface, so the adapter records the decision it arranged for
@@ -816,17 +777,18 @@ snapshot_git_identity() {
 # ssh_agent is the suite-offered socket path (empty when none); rejection
 # and absence both skip an optional ssh-agent entry.
 retain_selection() {
-	local id="$1" identity_config="$2" skills_mode="$3" skills_store="$4" ssh_agent="$5"
-	shift 5
+	local id="$1" skills_mode="$2" skills_store="$3" ssh_agent="$4"
+	shift 4
 	local kits=("$@")
-	local selected=() skipped=() kit base identity_name="" identity_email=""
-	local identity_required="" identity_optional="" identity_requested=""
+	local selected=() skipped=() kit base
+	local identity_required="" identity_optional=""
 	local required_skills="" optional_skills=""
 	local bundle_optional="" bundle_reader=""
 	local ordinary_optional="" groups_partial=""
 	local ssh_optional="" ssh_required_kit=""
 	local version optional path
 	local surface='{}'
+	rm -f "$state/$id.selection-unobservable"
 	# Host skills mode/store narrow access; they do not skip the destination
 	# record. Accepted so recreate can pass the same create-time inputs.
 	: "$skills_mode" "$skills_store"
@@ -841,8 +803,8 @@ retain_selection() {
 			fi
 		done < <(exact_context_requests "$kit")
 		case "$base" in
-		git-identity) identity_required=1; identity_requested=1 ;;
-		git-identity-optional) identity_optional=1; identity_requested=1 ;;
+		git-identity) identity_required=1 ;;
+		git-identity-optional) identity_optional=1 ;;
 		skills) required_skills=1 ;;
 		skills-optional) optional_skills=1 ;;
 		bundled-optional) bundle_optional=1 ;;
@@ -885,28 +847,20 @@ retain_selection() {
 		fi
 	fi
 
-	if rejected_capability com.docker.sandbox/git-identity@1; then
-		if [ -n "$identity_optional" ]; then
+	# A required identity that reached here was granted: a rejected one
+	# was refused before sbx, and sbx refuses one the host cannot supply.
+	if [ -n "$identity_required" ]; then
+		selected+=("$(selection_record git-identity)")
+	elif [ -n "$identity_optional" ]; then
+		if rejected_capability com.docker.sandbox/git-identity@1; then
 			skipped+=("$(selection_record git-identity-optional capabilities[0])")
-			identity_requested=""
-		fi
-	fi
-	if [ -n "$identity_config" ] && [ "$identity_config" != off ]; then
-		identity_name="$(git config --file "$identity_config" --get user.name 2>/dev/null || true)"
-		identity_email="$(git config --file "$identity_config" --get user.email 2>/dev/null || true)"
-	fi
-	if [ -n "$identity_requested" ] && { [ -z "$identity_name" ] || [ -z "$identity_email" ]; }; then
-		if [ -n "$identity_optional" ]; then
-			skipped+=("$(selection_record git-identity-optional capabilities[0])")
-		elif [ -n "$identity_required" ]; then
-			# Required unavailable refuses create before we retain anything.
-			:
-		fi
-	elif [ -n "$identity_requested" ]; then
-		if [ -n "$identity_required" ]; then
-			selected+=("$(selection_record git-identity)")
-		elif [ -n "$identity_optional" ]; then
-			selected+=("$(selection_record git-identity-optional)")
+		else
+			# sbx skips an optional identity the host cannot supply while
+			# the sandbox still starts, and reports neither outcome, so
+			# create's success proves no grant.
+			rm -f "$state/$id.selection.json"
+			printf 'sbx does not report whether the optional com.docker.sandbox/git-identity@1 entry was granted\n' >"$state/$id.selection-unobservable"
+			return 0
 		fi
 	fi
 
@@ -955,10 +909,10 @@ retain_selection() {
 forget_sandbox_state() {
 	local id="$1"
 	rm -f "$state/$id.create" "$state/$id.ssh-agent" \
-		"$state/$id.kits" "$state/$id.git-identity-config" \
-		"$state/$id.git-identity-snapshot" \
+		"$state/$id.kits" \
 		"$state/$id.skills-mode" "$state/$id.skills-store" \
-		"$state/$id.selection.json" "$state/$id.selection-policy"
+		"$state/$id.selection.json" "$state/$id.selection-unobservable" \
+		"$state/$id.selection-policy"
 	rm -rf "$state/$id.exact-context"
 }
 
@@ -1032,8 +986,6 @@ create)
 	skills_mode=""
 	skills_store_scenario=""
 	ssh_agent=""
-	ssh_known_hosts=""
-	git_identity_config=""
 	rejects=()
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -1084,12 +1036,14 @@ create)
 			shift 2
 			;;
 		--ssh-known-hosts)
-			ssh_known_hosts="$2"
-			shift 2
+			# See default_capabilities: neither input has a per-create
+			# binding in sbx, and no host state is arranged yet.
+			echo "refusing: sbx has no per-create known_hosts binding; its daemon matches authenticate destinations against its own user's known_hosts" >&2
+			exit 2
 			;;
 		--git-identity-config)
-			git_identity_config="$2"
-			shift 2
+			echo "refusing: sbx has no per-create git identity binding; its daemon reads the workspace repository's or its own global identity" >&2
+			exit 2
 			;;
 		--reject-capability)
 			# False selection answer for this create. Must not fall
@@ -1120,17 +1074,10 @@ create)
 	bind_credential
 
 	id="${requested_name:-$(new_id)}"
-	# Snapshot identity before argv is remembered so recreate replays the
-	# pinned pair, not later suite edits to the mutable config path.
-	# Keep the snapshot even when create rejects the grant: a later
-	# selection-policy that clears rejections must be able to restore it
-	# via filter_argv_for_rejects, which withholds --git-identity-config
-	# only while the rejection is active.
-	git_identity_config="$(snapshot_git_identity "$id" "$git_identity_config")"
-	# Remember the full create shape (every mixin, identity snapshot, known
-	# hosts) so a later selection-policy that clears rejections can restore
-	# grants. filter_argv_for_rejects applies the active policy at create
-	# and again at recreate. --no-progress replaced --quiet in sbx 0.48,
+	# Remember the full create shape (every mixin) so a later
+	# selection-policy that clears rejections can restore grants.
+	# filter_argv_for_rejects applies the active policy at create and
+	# again at recreate. --no-progress replaced --quiet in sbx 0.48,
 	# which rejects the old flag before creating anything.
 	remembered_argv=(create --name "$id" --no-progress --skills "$skills_mode" --pull missing "$(kit_reference "${kits[0]}")")
 	for kit in "${kits[@]:1}"; do
@@ -1138,12 +1085,6 @@ create)
 	done
 	remembered_argv+=(${kit_args[@]+"${kit_args[@]}"})
 	remembered_argv+=(${container_env_args[@]+"${container_env_args[@]}"})
-	# Contract options sbx accepts under the same names once the runtime
-	# claim is live. Absent options stay absent: an empty --ssh-agent
-	# would invent a socket, and withholding identity is `off`, not an
-	# omitted flag.
-	[ -z "$ssh_known_hosts" ] || remembered_argv+=(--ssh-known-hosts "$ssh_known_hosts")
-	[ -z "$git_identity_config" ] || remembered_argv+=(--git-identity-config "$git_identity_config")
 	printf '%s\0' "${remembered_argv[@]}" >"$state/$id.create"
 	# Kits and host skills inputs are remembered so recreate can select
 	# afresh under selection-policy without re-parsing sbx's argv.
@@ -1175,7 +1116,7 @@ create)
 	fi
 	# create_sandbox exits on failure; reaching here means the sandbox
 	# exists and the create-time selection can be retained.
-	retain_selection "$id" "$git_identity_config" "$skills_mode" "$skills_store_scenario" "$ssh_agent" "${kits[@]}"
+	retain_selection "$id" "$skills_mode" "$skills_store_scenario" "$ssh_agent" "${kits[@]}"
 	;;
 
 exec)
@@ -1206,10 +1147,11 @@ stop)
 	;;
 
 start)
-	# `sbx run` is how a stopped sandbox comes back; --detached starts it
+	# `sbx run` is how a stopped sandbox comes back; --detach starts it
 	# and returns instead of opening an agent session, and the name alone
 	# identifies it — the kit set comes from the sandbox's own spec.
-	run_sbx run --name "$1" --detached >&2
+	# --detach replaced --detached, which sbx 0.48 rejects as unknown.
+	run_sbx run --name "$1" --detach >&2
 	;;
 
 volume-paths | volume-storage)
@@ -1242,10 +1184,6 @@ recreate)
 	# goes with the old sandbox, and the new one is built from the
 	# arguments that built the first. Anything the runtime keeps across
 	# it, it keeps deliberately.
-	#
-	# The remembered argv already carries the identity snapshot and the
-	# suite agent socket is re-exported below: recreate must not reread
-	# the mutable --git-identity-config path the suite may have edited.
 	kits=()
 	if [ -f "$state/$id.kits" ]; then
 		while IFS= read -r -d '' kit; do kits+=("$kit"); done <"$state/$id.kits"
@@ -1275,14 +1213,9 @@ recreate)
 	fi
 	# Recreate selects afresh under the current selection-policy.
 	if [ "${#kits[@]}" -gt 0 ]; then
-		identity_for_selection=""
-		if ! rejected_capability com.docker.sandbox/git-identity@1; then
-			identity_for_selection="$(cat "$state/$id.git-identity-config" 2>/dev/null || true)"
-		fi
 		# Offered suite socket (may be withheld from sbx when rejected).
 		ssh_for_selection="$(cat "$state/$id.ssh-agent" 2>/dev/null || true)"
 		retain_selection "$id" \
-			"$identity_for_selection" \
 			"$(cat "$state/$id.skills-mode" 2>/dev/null || true)" \
 			"$(cat "$state/$id.skills-store" 2>/dev/null || true)" \
 			"$ssh_for_selection" \
@@ -1292,6 +1225,9 @@ recreate)
 
 selection)
 	prepare_state
+	if [ -f "$state/$1.selection-unobservable" ]; then
+		die "$(cat "$state/$1.selection-unobservable")"
+	fi
 	[ -f "$state/$1.selection.json" ] ||
 		die "no selection retained for $1; create must succeed before selection is observed"
 	cat "$state/$1.selection.json"
