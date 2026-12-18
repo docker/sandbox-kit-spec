@@ -95,7 +95,8 @@ func TestOpenURLProbesPass(t *testing.T) {
 			selected = append(selected, c)
 		}
 	}
-	require.Len(t, selected, 2)
+	// The helper probes, plus the sign-in checks across two sandboxes.
+	require.Len(t, selected, 5)
 	rep := runAgainstFake(t, "", selected...)
 	require.False(t, rep.Failed(), "%s", rep)
 }
