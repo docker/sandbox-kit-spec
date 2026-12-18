@@ -398,6 +398,10 @@ func TestSbxCreateRefusesHostInputsSbxCannotBind(t *testing.T) {
 }
 
 func TestSbxDefaultClaimsOmitHostGrantsSbxCannotBind(t *testing.T) {
+	// The adapter inherits this process's environment, and an operator's
+	// override would replace the defaults under test. t.Setenv restores it.
+	t.Setenv("SBX_TCK_CAPABILITIES", "")
+	require.NoError(t, os.Unsetenv("SBX_TCK_CAPABILITIES"))
 	a := New(filepath.Join("..", "adapters", "sbx"))
 	claims, err := a.Capabilities(t.Context())
 	require.NoError(t, err)
