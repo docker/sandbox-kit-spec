@@ -1,0 +1,6 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "com.docker.sandbox/audio-playback@1",
+  "description": "Requests an interface to send audio out of the sandbox. The capability takes no config.",
+  "not": {}
+}

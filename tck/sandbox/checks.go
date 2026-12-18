@@ -229,6 +229,8 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 	{requirement: "SPEC-v3 §7.1.1/lifetime", capability: capLifecycle, needs: []string{"com.docker.sandbox/volume@1"}, run: groupLifetime},
 	{requirement: "SPEC-v3 §7.1.1/execution", capability: capLifecycle, run: groupExecution},
 
+	{requirement: "audio-playback@1/independent-grant", capability: spec.CapabilityAudioPlayback, run: audioGrant("audio-playback", spec.CapabilityAudioPlayback, spec.CapabilityAudioCapture)},
+	{requirement: "audio-capture@1/independent-grant", capability: spec.CapabilityAudioCapture, run: audioGrant("audio-capture", spec.CapabilityAudioCapture, spec.CapabilityAudioPlayback)},
 	{requirement: "display@1/session-type", capability: capDisplay, run: displaySessionType},
 	{requirement: "display@1/no-grant", capability: capDisplay, run: displayNoGrant},
 	{requirement: "display@1/required-unsatisfiable-refused", capability: capDisplay, run: displayRequiredRefused},
@@ -295,6 +297,8 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 				{capability: capLongRunning, fixture: fixtureLongRunning},
 				{capability: capAutoRestart, fixture: "auto-restart"},
 				{capability: capOpenURL, fixture: "open-url"},
+				{capability: spec.CapabilityAudioPlayback, fixture: "audio-playback"},
+				{capability: spec.CapabilityAudioCapture, fixture: "audio-capture"},
 				{capability: capDisplay, fixture: "display"},
 				{capability: capKVM, fixture: "kvm"},
 				{capability: capClipboard, fixture: fixtureClipboard},

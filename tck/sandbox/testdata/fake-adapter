@@ -13,7 +13,7 @@ permissions="${broken%%+*}"
 # suite narrows it, nothing when broken that way. The refusal duty below
 # is always keyed off this same list, because claiming and refusing are
 # two sides of one statement.
-default_claims="com.docker.sandbox/display@1,com.docker.sandbox/kvm@1,com.docker.sandbox/clipboard@1,com.docker.sandbox/open-url@1,com.docker.sandbox/docker-auth@1,com.docker.sandbox/port@1,com.docker.sandbox/host-port@1,com.docker.sandbox/agent-skill@1,com.docker.sandbox/git-identity@1,com.docker.sandbox/long-running@1,com.docker.sandbox/sbx@1,com.docker.sandbox/lifecycle@1,com.docker.sandbox/network-policy@1,com.docker.sandbox/network-policy@2,com.docker.sandbox/credential@1,com.docker.sandbox/agent-context@1,com.docker.sandbox/agent-context@2,com.docker.sandbox/volume@1,com.docker.sandbox/host-mount@1,com.docker.sandbox/resources@1,com.docker.sandbox/privileged@1,com.docker.sandbox/gpu@1,com.docker.sandbox/fuse@1,com.docker.sandbox/dockerd@1,com.docker.sandbox/agent-skills@1,com.docker.sandbox/ssh-agent@1"
+default_claims="com.docker.sandbox/audio-playback@1,com.docker.sandbox/audio-capture@1,com.docker.sandbox/display@1,com.docker.sandbox/kvm@1,com.docker.sandbox/clipboard@1,com.docker.sandbox/open-url@1,com.docker.sandbox/docker-auth@1,com.docker.sandbox/port@1,com.docker.sandbox/host-port@1,com.docker.sandbox/agent-skill@1,com.docker.sandbox/git-identity@1,com.docker.sandbox/long-running@1,com.docker.sandbox/sbx@1,com.docker.sandbox/lifecycle@1,com.docker.sandbox/network-policy@1,com.docker.sandbox/network-policy@2,com.docker.sandbox/credential@1,com.docker.sandbox/agent-context@1,com.docker.sandbox/agent-context@2,com.docker.sandbox/volume@1,com.docker.sandbox/host-mount@1,com.docker.sandbox/resources@1,com.docker.sandbox/privileged@1,com.docker.sandbox/gpu@1,com.docker.sandbox/fuse@1,com.docker.sandbox/dockerd@1,com.docker.sandbox/agent-skills@1,com.docker.sandbox/ssh-agent@1"
 claims="${KIT_TCK_FAKE_CLAIMS:-$default_claims}"
 if [ "$broken" = "claims-nothing" ]; then claims=""; fi
 case "$broken" in
@@ -663,6 +663,7 @@ create)
         ;;
       clipboard-workload) ;;
       clipboard | clipboard-read | clipboard-write | clipboard-filtered) need="com.docker.sandbox/clipboard@1" ;;
+      audio-playback | audio-capture) need="com.docker.sandbox/${kit##*/}@1" ;;
       display) need="$display_cap" ;;
       *open-url-workload*) ;;
       *open-url*) need="com.docker.sandbox/open-url@1" ;;
@@ -1404,6 +1405,17 @@ create)
   if [ "$host_requested" = yes ]; then
     python3 "$host_mount_helper" create "$state" "$claims" "$broken" "$id" "$mount_path" "$mount_mode" "${kits[@]}"
   fi
+  for kit in "${kits[@]}"; do
+    case "${kit##*/}" in
+    audio-playback | audio-capture)
+      services="\"com.docker.sandbox/${kit##*/}@1\""
+      if [ "$broken" = "${kit##*/}-both" ]; then
+        services='"com.docker.sandbox/audio-playback@1","com.docker.sandbox/audio-capture@1"'
+      fi
+      printf '{"selection":{},"surface":{"services":[%s]}}\n' "$services" >"$dir/selection.json"
+      ;;
+    esac
+  done
   if [ "$display_workload" = yes ]; then
     selected='' skipped='' services=''
     path='capabilities[0]'

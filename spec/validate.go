@@ -521,6 +521,8 @@ var singletonCapabilities = map[string]bool{
 	CapabilityLongRunning:              true,
 	CapabilityAutoRestart:              true,
 	CapabilityOpenURL:                  true,
+	CapabilityAudioPlayback:            true,
+	CapabilityAudioCapture:             true,
 	CapabilityDisplay:                  true,
 	CapabilityClipboard:                true,
 }
@@ -604,17 +606,19 @@ func argvContains(argv []string, sub string) bool {
 
 // configlessCapabilities take no config at all: present or absent.
 var configlessCapabilities = map[string]bool{
-	CapabilityGitIdentity: true,
-	CapabilityPrivileged:  true,
-	CapabilityGuestPID:    true,
-	CapabilityKVM:         true,
-	CapabilityFUSE:        true,
-	CapabilityKitRegistry: true,
-	CapabilitySbx:         true,
-	CapabilityLongRunning: true,
-	CapabilityAutoRestart: true,
-	CapabilityOpenURL:     true,
-	CapabilityDisplay:     true,
+	CapabilityGitIdentity:   true,
+	CapabilityPrivileged:    true,
+	CapabilityGuestPID:      true,
+	CapabilityKVM:           true,
+	CapabilityFUSE:          true,
+	CapabilityKitRegistry:   true,
+	CapabilitySbx:           true,
+	CapabilityLongRunning:   true,
+	CapabilityAutoRestart:   true,
+	CapabilityOpenURL:       true,
+	CapabilityAudioPlayback: true,
+	CapabilityAudioCapture:  true,
+	CapabilityDisplay:       true,
 }
 
 // validateCapabilityEntries checks the typed capability list. Type syntax and

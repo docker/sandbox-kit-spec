@@ -598,6 +598,12 @@ const (
 	// default browser. It takes no config and grants no sandbox egress.
 	CapabilityOpenURL = "com.docker.sandbox/open-url@1"
 
+	// CapabilityAudioPlayback requests an interface to send audio out of the sandbox.
+	CapabilityAudioPlayback = "com.docker.sandbox/audio-playback@1"
+
+	// CapabilityAudioCapture requests an interface to receive audio in the sandbox.
+	CapabilityAudioCapture = "com.docker.sandbox/audio-capture@1"
+
 	// CapabilityDisplay requests a display for presenting sandbox application
 	// windows to the user.
 	CapabilityDisplay = "com.docker.sandbox/display@1"
