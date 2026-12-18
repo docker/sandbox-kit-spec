@@ -1206,10 +1206,11 @@ stop)
 	;;
 
 start)
-	# `sbx run` is how a stopped sandbox comes back; --detached starts it
+	# `sbx run` is how a stopped sandbox comes back; --detach starts it
 	# and returns instead of opening an agent session, and the name alone
 	# identifies it — the kit set comes from the sandbox's own spec.
-	run_sbx run --name "$1" --detached >&2
+	# --detach replaced --detached, which sbx 0.48 rejects as unknown.
+	run_sbx run --name "$1" --detach >&2
 	;;
 
 volume-paths | volume-storage)
