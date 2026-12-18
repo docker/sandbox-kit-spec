@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -378,35 +377,46 @@ func TestSbxSelectionPolicyAppliedOnRecreate(t *testing.T) {
 	require.NoError(t, a.Remove(t.Context(), id))
 }
 
-func TestSbxGitIdentitySnapshotReplayedOnRecreate(t *testing.T) {
-	a, observed := selectionAdapter(t, "com.docker.sandbox/git-identity@1")
-	cfg := filepath.Join(t.TempDir(), "identity.gitconfig")
-	require.NoError(t, os.WriteFile(cfg, []byte("[user]\n\tname = Alice\n\temail = alice@example.com\n"), 0600))
-	id, err := a.Create(t.Context(), []string{"workload", "git-identity"}, CreateOptions{GitIdentityConfig: cfg})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(cfg, []byte("[user]\n\tname = Eve\n\temail = eve@example.com\n"), 0600))
-	require.NoError(t, a.Recreate(t.Context(), id))
-	raw := string(mustRead(t, observed))
-	require.NotContains(t, raw, cfg, "recreate must not reread the mutable suite path")
-	require.Contains(t, raw, "git-identity-snapshot")
-	// Argv carries the snapshot path; its contents must stay the create-time pair.
-	var snapPath string
-	for _, line := range strings.Split(raw, "\n") {
-		for _, field := range strings.Fields(line) {
-			if strings.Contains(field, "git-identity-snapshot") {
-				snapPath = field
-			}
-		}
+// sbx has no create flag for either input and no per-create binding: its
+// daemon reads its own user's global Git identity and known_hosts. A flag
+// sbx does not define fails at argument parsing, so the adapter refuses
+// before reaching sbx, even under a claim override.
+func TestSbxCreateRefusesHostInputsSbxCannotBind(t *testing.T) {
+	for name, opts := range map[string]CreateOptions{
+		"git-identity-config": {GitIdentityConfig: filepath.Join(t.TempDir(), "identity.gitconfig")},
+		"git-identity-off":    {GitIdentityConfig: "off"},
+		"ssh-known-hosts":     {SSHKnownHosts: filepath.Join(t.TempDir(), "known_hosts")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, observed := selectionAdapter(t, "com.docker.sandbox/git-identity@1,com.docker.sandbox/ssh-agent@1")
+			_, err := a.Create(t.Context(), []string{"workload"}, opts)
+			var refused *RefusedError
+			require.ErrorAs(t, err, &refused)
+			require.NoFileExists(t, observed, "the refusal must precede the sbx call")
+		})
 	}
-	require.NotEmpty(t, snapPath)
-	snapBody := string(mustRead(t, snapPath))
-	require.Contains(t, snapBody, "Alice")
-	require.NotContains(t, snapBody, "Eve")
-	state, err := a.Selection(t.Context(), id)
+}
+
+func TestSbxDefaultClaimsOmitHostGrantsSbxCannotBind(t *testing.T) {
+	a := New(filepath.Join("..", "adapters", "sbx"))
+	claims, err := a.Capabilities(t.Context())
 	require.NoError(t, err)
-	require.Len(t, state.Selection.Selected, 1)
-	require.Contains(t, state.Selection.Selected[0].Source.Kit, "git-identity")
-	require.NoError(t, a.Remove(t.Context(), id))
+	require.NotContains(t, claims, "com.docker.sandbox/git-identity@1")
+	require.NotContains(t, claims, "com.docker.sandbox/ssh-agent@1")
+}
+
+// An unclaimed type is not the adapter's to refuse: the kit reaches sbx,
+// whose own decision required-unclaimed-refused then judges.
+func TestSbxUnclaimedHostGrantsReachSbx(t *testing.T) {
+	for _, kit := range []string{"git-identity", "ssh-agent", "git-identity-optional", "ssh-agent-optional"} {
+		t.Run(kit, func(t *testing.T) {
+			a, observed := selectionAdapter(t, "com.docker.sandbox/sbx@1")
+			id, err := a.Create(t.Context(), []string{"workload", kit}, CreateOptions{})
+			require.NoError(t, err)
+			require.Contains(t, strings.Fields(string(mustRead(t, observed))), kit)
+			require.NoError(t, a.Remove(t.Context(), id))
+		})
+	}
 }
 
 func TestSbxSSHAgentOptionalSelectionRecords(t *testing.T) {
@@ -449,71 +459,6 @@ func TestSbxSSHAgentOptionalSelectionRecords(t *testing.T) {
 		require.Equal(t, []string{"capabilities[0]"}, state.Selection.Skipped[0].Rejected)
 		require.NoError(t, a.Remove(t.Context(), id))
 	})
-}
-
-func TestSbxGitIdentityRestoredAfterClearedSelectionPolicy(t *testing.T) {
-	a, observed := selectionAdapter(t, "com.docker.sandbox/git-identity@1")
-	cfg := filepath.Join(t.TempDir(), "identity.gitconfig")
-	require.NoError(t, os.WriteFile(cfg, []byte("[user]\n\tname = Alice\n\temail = alice@example.com\n"), 0600))
-	id, err := a.Create(t.Context(), []string{"workload", "git-identity-optional"}, CreateOptions{
-		GitIdentityConfig:  cfg,
-		RejectCapabilities: []string{"com.docker.sandbox/git-identity@1"},
-	})
-	require.NoError(t, err)
-	raw := string(mustRead(t, observed))
-	require.NotContains(t, raw, "git-identity-snapshot", "rejected create must withhold identity from sbx")
-	require.NotContains(t, raw, "git-identity-optional", "rejected optional identity kit must not reach sbx")
-	state, err := a.Selection(t.Context(), id)
-	require.NoError(t, err)
-	require.Len(t, state.Selection.Skipped, 1)
-	// Clear future rejections: recreate must restore the remembered snapshot.
-	require.NoError(t, a.RejectCapabilities(t.Context(), id))
-	require.NoError(t, a.Recreate(t.Context(), id))
-	lines := strings.Split(strings.TrimSpace(string(mustRead(t, observed))), "\n")
-	require.GreaterOrEqual(t, len(lines), 2)
-	require.Contains(t, lines[len(lines)-1], "git-identity-snapshot")
-	require.Contains(t, lines[len(lines)-1], "git-identity-optional")
-	fresh, err := a.Selection(t.Context(), id)
-	require.NoError(t, err)
-	require.Len(t, fresh.Selection.Selected, 1)
-	require.Contains(t, fresh.Selection.Selected[0].Source.Kit, "git-identity-optional")
-	require.NoError(t, a.Remove(t.Context(), id))
-}
-
-func TestSbxGitIdentitySnapshotPreservesValues(t *testing.T) {
-	a, observed := selectionAdapter(t, "com.docker.sandbox/git-identity@1")
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "identity.gitconfig")
-	marker := filepath.Join(dir, "executed")
-	values := map[string]string{
-		"user.name":  "Alice\n\t\"quoted\" \\path; $(touch " + marker + ")\n",
-		"user.email": "alice@example.invalid",
-	}
-	for key, value := range values {
-		require.NoError(t, exec.Command("git", "config", "--file", cfg, key, value).Run())
-	}
-	require.NoError(t, exec.Command("git", "config", "--file", cfg, "alias.source-only", "!false").Run())
-	before := mustRead(t, cfg)
-	id, err := a.Create(t.Context(), []string{"workload", "git-identity"}, CreateOptions{GitIdentityConfig: cfg})
-	require.NoError(t, err)
-	var snapshot string
-	for _, arg := range strings.Fields(string(mustRead(t, observed))) {
-		if strings.HasSuffix(arg, ".git-identity-snapshot") {
-			snapshot = arg
-		}
-	}
-	require.NotEmpty(t, snapshot)
-	for key, want := range values {
-		value, err := exec.Command("git", "config", "--file", snapshot, "--null", "--get", key).Output()
-		require.NoError(t, err)
-		require.Equal(t, want+"\x00", string(value), key)
-	}
-	keys, err := exec.Command("git", "config", "--file", snapshot, "--name-only", "--list").Output()
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"user.name", "user.email"}, strings.Fields(string(keys)))
-	require.NoFileExists(t, marker)
-	require.Equal(t, before, mustRead(t, cfg), "snapshotting leaves the identity source intact")
-	require.NoError(t, a.Remove(t.Context(), id))
 }
 
 func mustRead(t *testing.T, path string) []byte {
