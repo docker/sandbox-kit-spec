@@ -95,6 +95,17 @@ capabilities:
 
   - type: com.docker.sandbox/lifecycle@1
     config:
+      # Install cannot assume Docker is running.
+      install:
+        - command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /home/agent/.config/buildkit
+              touch /home/agent/.config/buildkit/reset-pending
+          user: "1000"
+          description: Request a fresh BuildKit cache for a new builder sandbox
       startup:
         # QEMU binfmt emulators: kernel-side work, so root. Runs every boot;
         # registrations are kernel-global and survive restarts, so the guard
@@ -123,9 +134,10 @@ capabilities:
         # builds work; the default docker driver cannot export multi-arch.
         # Runs as the agent user because buildx builder instances are per-user
         # state under ~/.docker/buildx: created by root, the builder would be
-        # invisible to the agent's shell. Idempotent: the agent's buildx config
-        # and the builder container in /var/lib/docker both survive restarts,
-        # so inspect succeeds on later boots and create is skipped.
+        # invisible to the agent's shell. Install requests a one-time reset
+        # because older runtimes can retain the engine store after deletion.
+        # Install must finish before startup and must not run again during
+        # an in-place Kit update.
         #
         # With buildkitExpose true, BuildKit also listens on the published
         # TCP port so a host `docker buildx create --driver remote` can
@@ -133,8 +145,8 @@ capabilities:
         # works either way. The listen address is fixed when the builder
         # container is created, so changing buildkitExpose or buildkitPort
         # on an existing sandbox needs `docker buildx rm -f sbx-builder`
-        # once, because the inspect guard below skips create for a builder
-        # that is already there.
+        # once, because updating Buildx settings does not replace the running
+        # BuildKit container.
         #
         # The builder runs through the sandbox's egress proxy end to end: the
         # proxy env rides driver-opts (the kit-registry alias has no DNS
@@ -155,6 +167,26 @@ capabilities:
             - |
               set -eu
               i=0
+              until docker info >/dev/null 2>&1; do
+                i=$((i + 1))
+                [ "$i" -lt 60 ] || { echo "dockerd did not come up" >&2; exit 1; }
+                sleep 1
+              done
+              node=sbx-builder0
+              container=buildx_buildkit_$node
+              volume=${container}_state
+              reset=/home/agent/.config/buildkit/reset-pending
+              if [ -f "$reset" ]; then
+                existing=$(docker container ls --all --filter "name=^/$container$" --format '{{.Names}}')
+                if [ -n "$existing" ]; then
+                  docker container rm --force "$container"
+                fi
+                existing=$(docker volume ls --filter "name=^$volume$" --format '{{.Name}}')
+                if [ -n "$existing" ]; then
+                  docker volume rm "$volume"
+                fi
+              fi
+              i=0
               until [ -f /usr/local/share/ca-certificates/proxy-ca.crt ]; do
                 i=$((i + 1))
                 [ "$i" -lt 15 ] || break
@@ -164,23 +196,20 @@ capabilities:
               if [ '${{ kit.args.buildkitExpose }}' = true ]; then
                 addrs="--addr tcp://0.0.0.0:${{ kit.args.buildkitPort }} $addrs"
               fi
-              if ! docker buildx inspect sbx-builder >/dev/null 2>&1; then
-                mkdir -p /home/agent/.config/buildkit
-                printf '[registry."host.docker.internal:5411"]\n  http = true\n' \
-                  > /home/agent/.config/buildkit/sbx-builder.toml
-                docker buildx create --name sbx-builder \
-                  --driver docker-container \
-                  --driver-opt network=host \
-                  --buildkitd-flags "$addrs" \
-                  ${HTTPS_PROXY:+--driver-opt env.HTTPS_PROXY="$HTTPS_PROXY"} \
-                  ${HTTP_PROXY:+--driver-opt env.HTTP_PROXY="$HTTP_PROXY"} \
-                  --config /home/agent/.config/buildkit/sbx-builder.toml \
-                  --bootstrap --use
-              fi
-              if docker inspect buildx_buildkit_sbx-builder0 >/dev/null 2>&1; then
-                docker cp /etc/ssl/certs/ca-certificates.crt \
-                  buildx_buildkit_sbx-builder0:/etc/ssl/certs/ca-certificates.crt
-              fi
+              mkdir -p /home/agent/.config/buildkit
+              printf '[registry."host.docker.internal:5411"]\n  http = true\n' \
+                > /home/agent/.config/buildkit/sbx-builder.toml
+              docker buildx create --name sbx-builder --node "$node" \
+                --driver docker-container \
+                --driver-opt network=host \
+                --buildkitd-flags "$addrs" \
+                ${HTTPS_PROXY:+--driver-opt env.HTTPS_PROXY="$HTTPS_PROXY"} \
+                ${HTTP_PROXY:+--driver-opt env.HTTP_PROXY="$HTTP_PROXY"} \
+                --config /home/agent/.config/buildkit/sbx-builder.toml \
+                --bootstrap --use
+              docker cp /etc/ssl/certs/ca-certificates.crt \
+                "$container":/etc/ssl/certs/ca-certificates.crt
+              rm -f "$reset"
           user: "1000"
           env: [HTTP_PROXY, HTTPS_PROXY]
           description: Bootstrap the agent's container-driver buildx builder
@@ -201,8 +230,9 @@ capabilities:
         - Multi-arch builds work via registered QEMU emulators:
           `docker buildx build --platform linux/amd64,linux/arm64 .`
         - Export for the host: add `--output type=oci,dest=out.tar`.
-        - The engine store under /var/lib/docker persists across restarts and
-          serves as the build cache.
+        - BuildKit cache persists across restarts. Creating a new builder
+          sandbox resets its cache, including on runtimes that retain the
+          engine store. Other Docker images and volumes are left intact.
 
         ### Attach from the host
 
