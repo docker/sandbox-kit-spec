@@ -778,3 +778,71 @@ func TestValidationAgreesWithInstanceKeys(t *testing.T) {
 		}
 	}
 }
+
+// SplitByPhase is the split composition applies before keying, exported
+// so a runtime forwarding one request per phase does not restate it.
+func TestSplitByPhase(t *testing.T) {
+	source := &CapabilitySource{Kit: "reg.io/tool:1", Path: "capabilities[0]"}
+	credential := Capability{Type: CapabilityCredential, Name: "GitHub", Description: "clone and push", Optional: true, Source: source, DeclarationBlocks: []string{"b0"},
+		Config: map[string]any{"service": "github", "phase": []any{"install", "runtime"}, "apiKey": map[string]any{"name": "GH_TOKEN"}}}
+	entries, err := SplitByPhase(credential)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	for i, phase := range []string{"install", "runtime"} {
+		require.Equal(t, map[string]any{"service": "github", "phase": phase, "apiKey": map[string]any{"name": "GH_TOKEN"}}, entries[i].Config)
+		want := credential
+		want.Config = entries[i].Config
+		require.Equal(t, want, entries[i], "everything but the config is kept")
+		key, _, err := InstanceKeyOf(entries[i])
+		require.NoError(t, err)
+		require.Equal(t, []string{"github", phase}, key.Parts)
+	}
+	require.Equal(t, []any{"install", "runtime"}, credential.Config["phase"], "the input is not modified")
+
+	agent := instance(CapabilitySSHAgent, map[string]any{"phase": []any{"runtime", "install"}, "unrestricted": false, "sign": []any{"git"}})
+	entries, err = SplitByPhase(agent)
+	require.NoError(t, err)
+	require.Equal(t, []Capability{
+		instance(CapabilitySSHAgent, map[string]any{"phase": "runtime", "unrestricted": false, "sign": []any{"git"}}),
+		instance(CapabilitySSHAgent, map[string]any{"phase": "install", "unrestricted": false, "sign": []any{"git"}}),
+	}, entries, "authored phase order")
+
+	// One phase is still re-encoded, as composition publishes it.
+	entries, err = SplitByPhase(instance(CapabilitySSHAgent, map[string]any{"phase": []any{"runtime"}, "sign": []any{}}))
+	require.NoError(t, err)
+	require.Equal(t, []Capability{instance(CapabilitySSHAgent, map[string]any{"phase": "runtime"})}, entries)
+
+	// A reference is split and carried as written; expansion is not this function's.
+	entries, err = SplitByPhase(instance(CapabilitySSHAgent, map[string]any{"phase": []any{"install", "${{ kit.args.phase }}"}}))
+	require.NoError(t, err)
+	require.Equal(t, []Capability{
+		instance(CapabilitySSHAgent, map[string]any{"phase": "install"}),
+		instance(CapabilitySSHAgent, map[string]any{"phase": "${{ kit.args.phase }}"}),
+	}, entries)
+
+	volume := instance(CapabilityVolume, map[string]any{"path": "/data", "colour": "blue"})
+	entries, err = SplitByPhase(volume)
+	require.NoError(t, err)
+	require.Equal(t, []Capability{volume}, entries, "another type passes through undecoded")
+
+	for _, tc := range []struct {
+		empty  Capability
+		config any
+	}{
+		{instance(CapabilityCredential, map[string]any{"service": "github", "phase": []any{}}), &Credential{}},
+		{instance(CapabilitySSHAgent, map[string]any{"phase": []any{}}), &SSHAgent{}},
+	} {
+		entries, err = SplitByPhase(tc.empty)
+		require.EqualError(t, err, "capability "+tc.empty.Type+": phase is empty")
+		require.Nil(t, entries)
+
+		undecodable := instance(tc.empty.Type, map[string]any{"phase": "runtime", "colour": "blue"})
+		entries, err = SplitByPhase(undecodable)
+		require.ErrorContains(t, err, "unknown field")
+		require.EqualError(t, err, DecodeCapabilityConfig(undecodable, tc.config).Error(), "the decode error, unwrapped")
+		require.Nil(t, entries)
+	}
+
+	_, err = SplitByPhase(Capability{Group: &CapabilityGroup{}})
+	require.ErrorContains(t, err, "select it first")
+}

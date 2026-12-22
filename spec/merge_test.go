@@ -1561,6 +1561,21 @@ capabilities:
 	require.Equal(t, []string{"${{ kit.args.host }}"}, policy.Runtime.Allow)
 }
 
+// An empty phase list is not a config the merge could not read, so it
+// never carries the re-export explanation, even beside a reference.
+func TestMergeRefusesAnEmptyPhaseList(t *testing.T) {
+	for _, typ := range []string{CapabilityCredential, CapabilitySSHAgent} {
+		config := map[string]any{"phase": []any{}}
+		if typ == CapabilityCredential {
+			config = map[string]any{"service": "github", "phase": []any{}, "apiKey": map[string]any{"name": "${{ kit.args.name }}"}}
+		}
+		tool := Contribution{Reference: "reg.io/tool:1", Descriptor: &Descriptor{SchemaVersion: SchemaVersion, Kind: KindWorkload,
+			Capabilities: []Capability{{Type: typ, Config: config}}}}
+		_, err := Merge([]Contribution{tool}, MergeOptions{})
+		require.EqualError(t, err, "merge: reg.io/tool:1 capabilities[0]: capability "+typ+": phase is empty")
+	}
+}
+
 // Two spellings of one relation are one relation: the conformance
 // check compares what an entry means, so restating an input without
 // its spaces cannot make a retained requirement look dropped.
