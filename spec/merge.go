@@ -2,6 +2,7 @@ package spec
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -465,50 +466,20 @@ func mergeCapabilities(contributions []Contribution) ([]Capability, []ContextSou
 			if n.Source != nil {
 				reference = fmt.Sprintf("%s (%s %s)", c.Reference, n.Source.Kit, n.Source.Path)
 			}
-			if n.Type == CapabilityCredential {
-				var credential Credential
-				if err := decodeForMerge(reference, n, &credential); err != nil {
+			// Groups are refused above, so SplitByPhase's only errors are
+			// an empty phase list and a config it cannot read; a new kind
+			// of error there needs its own branch here.
+			entries, err := SplitByPhase(n)
+			if errors.Is(err, errNoPhase) {
+				return nil, nil, fmt.Errorf("merge: %s: %w", reference, err)
+			}
+			if err != nil {
+				return nil, nil, explainMergeDecode(reference, n, err)
+			}
+			for _, entry := range entries {
+				if err := m.add(reference, entry); err != nil {
 					return nil, nil, err
 				}
-				if len(credential.Phase) == 0 {
-					return nil, nil, fmt.Errorf("merge: %s: credential phase is empty", reference)
-				}
-				for _, phase := range credential.Phase {
-					one := credential
-					one.Phase = Phases{phase}
-					entry, err := CapabilityWithConfig(n, one)
-					if err != nil {
-						return nil, nil, err
-					}
-					if err := m.add(reference, *entry); err != nil {
-						return nil, nil, err
-					}
-				}
-				continue
-			}
-			if n.Type == CapabilitySSHAgent {
-				var a SSHAgent
-				if err := decodeForMerge(reference, n, &a); err != nil {
-					return nil, nil, err
-				}
-				if len(a.Phase) == 0 {
-					return nil, nil, fmt.Errorf("merge: %s: ssh-agent phase is empty", reference)
-				}
-				for _, phase := range a.Phase {
-					one := a
-					one.Phase = SSHAgentPhases{phase}
-					entry, err := CapabilityWithConfig(n, one)
-					if err != nil {
-						return nil, nil, err
-					}
-					if err := m.add(reference, *entry); err != nil {
-						return nil, nil, err
-					}
-				}
-				continue
-			}
-			if err := m.add(reference, n); err != nil {
-				return nil, nil, err
 			}
 			if n.Type == CapabilityAgentContext || n.Type == CapabilityAgentContextV2 {
 				m.context[len(m.context)-1].contribution = c.Reference

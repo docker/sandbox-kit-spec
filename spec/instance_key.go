@@ -87,7 +87,7 @@ type InstanceKey struct {
 // identifies the entry instead.
 //
 // The entry must be one composed request. credential@1 and ssh-agent@1
-// key on one phase, so an entry naming several is an error; composition
+// key on one phase, so an entry naming several is an error; SplitByPhase
 // splits such an entry per phase. A group is an error too: select it
 // first. So is a config still holding an arg or environment reference,
 // whose key is not known until expansion replaces it. On error, key and
@@ -97,6 +97,59 @@ func InstanceKeyOf(c Capability) (key InstanceKey, arity Arity, err error) {
 		return InstanceKey{}, "", fmt.Errorf("capability %s: config still holds a reference; expand it before keying", c.Type)
 	}
 	return keyAsWritten(c)
+}
+
+// errNoPhase is SplitByPhase's error for an empty phase list.
+var errNoPhase = errors.New("phase is empty")
+
+// SplitByPhase returns one entry per phase of a credential@1 or
+// ssh-agent@1 entry, in the order the phases are written: the split
+// composition applies before keying, so each entry keys under
+// InstanceKeyOf. Each is c with its config re-encoded holding that one
+// phase, a single-phase entry included, so its config reads as
+// composition publishes it; every field outside the config is kept.
+//
+// An entry of any other type is returned unchanged as the only element.
+// A group is an error: select it first. An empty phase list is an error
+// too. Any other error is the config failing to decode, returned
+// unwrapped from DecodeCapabilityConfig, or to re-encode. The config is
+// decoded strictly but not validated, and arg and environment references
+// are carried unexpanded.
+func SplitByPhase(c Capability) ([]Capability, error) {
+	if c.Group != nil {
+		return nil, errors.New("capability group cannot be split by phase; select it first")
+	}
+	switch c.Type {
+	case CapabilityCredential:
+		return splitPhases(c, func(config *Credential) *Phases { return &config.Phase })
+	case CapabilitySSHAgent:
+		return splitPhases(c, func(config *SSHAgent) *Phases { return &config.Phase })
+	}
+	return []Capability{c}, nil
+}
+
+// splitPhases is SplitByPhase for a config type T whose phase list
+// phases points at.
+func splitPhases[T any](c Capability, phases func(*T) *Phases) ([]Capability, error) {
+	var config T
+	if err := DecodeCapabilityConfig(c, &config); err != nil {
+		return nil, err
+	}
+	all := *phases(&config)
+	if len(all) == 0 {
+		return nil, fmt.Errorf("capability %s: %w", c.Type, errNoPhase)
+	}
+	out := make([]Capability, 0, len(all))
+	for _, phase := range all {
+		// Reusing config is safe: CapabilityWithConfig encodes it at once.
+		*phases(&config) = Phases{phase}
+		entry, err := CapabilityWithConfig(c, config)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *entry)
+	}
+	return out, nil
 }
 
 // keyAsWritten is InstanceKeyOf for an entry that may still hold
